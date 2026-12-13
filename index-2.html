@@ -1,0 +1,1621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>3D Smart Library Kiosk</title>
+<style>
+:root{--bg:#070a12;--ink:#e2e8f0;--mut:#94a3b8;--line:#1f3550;--acc:#38bdf8;--ok:#34d399;--warn:#fbbf24;--bad:#fb7185}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0}
+#gl-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#gl-canvas:active{cursor:grabbing}
+#css3d-viewport{position:absolute;inset:0;pointer-events:none}
+
+/* ---------- HUD ---------- */
+#hud{position:absolute;z-index:10;left:0;right:0;top:0;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;padding:calc(12px + env(safe-area-inset-top,0px)) 14px 0;pointer-events:none}
+#hud>*{pointer-events:auto}
+.brand{display:flex;align-items:center;gap:12px;padding:10px 16px;background:rgba(10,16,30,.82);border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(8px)}
+.brand .dot{width:9px;height:14px;border-radius:50%;background:var(--acc);box-shadow:0 0 12px var(--acc);flex:none}
+.brand h1{margin:0;font-size:16px;line-height:1.15;font-weight:800;color:#fff}
+.brand p{margin:2px 0 0;font-size:12px;color:var(--mut)}
+.brand code{font-family:ui-monospace,Menlo,Consolas,monospace}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+.hud-btn{font:inherit;font-size:13px;font-weight:700;color:#cbd5e1;background:rgba(10,16,30,.82);border:1px solid var(--line);border-radius:12px;padding:9px 14px;cursor:pointer;backdrop-filter:blur(8px)}
+.hud-btn:hover{border-color:#3b6ea0;color:#fff}
+.hud-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.hud-btn.active{background:#16324f;border-color:var(--acc);color:#fff}
+#action-banner{position:absolute;z-index:10;left:50%;bottom:calc(58px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:92vw;padding:9px 16px;background:rgba(8,20,38,.92);border:1px solid #2b5c8a;border-radius:999px;font-size:13px;transition:opacity .25s,transform .25s}
+#action-banner.hidden{opacity:0;transform:translate(-50%,10px);pointer-events:none}
+#action-badge{font-weight:800;font-size:11px;letter-spacing:.06em;color:#082032;background:var(--acc);padding:3px 9px;border-radius:999px;white-space:nowrap}
+#action-text{color:#dbeafe;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hint{position:absolute;z-index:10;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom,0px));text-align:center;font-size:12px;color:var(--mut);padding:0 14px;pointer-events:none}
+#fatal{display:none;position:absolute;z-index:50;left:50%;top:50%;transform:translate(-50%,-50%);max-width:min(560px,90vw);padding:16px 20px;border:1px solid var(--bad);background:#1a0b12;color:#fecdd3;border-radius:12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
+
+/* ---------- Kiosk screen (rendered in CSS3D, 440 x 600 px) ---------- */
+#device-screen{position:absolute;left:50%;top:50%;width:440px;height:600px;margin:-300px 0 0 -220px;transform-origin:50% 50% 0;opacity:0;pointer-events:none;
+  display:flex;flex-direction:column;background:linear-gradient(180deg,#0a1224,#060b16);border-radius:6px;overflow:hidden;
+  font-size:12px;line-height:1.35;color:#dbe7f5;user-select:none;-webkit-user-select:none;color-scheme:dark}
+#device-screen input,#device-screen select{user-select:text;-webkit-user-select:text}
+.kiosk-statusbar{flex:none;display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#0b1830;border-bottom:1px solid #16304f}
+.kiosk-os-title{display:flex;align-items:center;gap:7px;font-weight:800;letter-spacing:.1em;font-size:11px;color:#bae6fd}
+.status-led{width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 8px var(--acc)}
+.status-led.authed{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.stat-pills{display:flex;gap:4px}
+.stat-pill{padding:2px 7px;border-radius:99px;background:#10243f;border:1px solid #1b3a5f;font-size:10px;color:#9fc3e8;font-weight:600}
+.kiosk-tabs{flex:none;display:flex;gap:3px;padding:6px;background:#08101f;border-bottom:1px solid #112238}
+.tab-btn{flex:1;font:inherit;font-size:11px;font-weight:700;padding:7px 2px;border-radius:6px;border:1px solid transparent;background:transparent;color:#7f9bb8;cursor:pointer}
+.tab-btn:hover{color:#e0f2fe}
+.tab-btn.active{background:#12305a;border-color:#2b6cb0;color:#fff}
+.kiosk-body{flex:1;min-height:0;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;scrollbar-color:#27507c #08101f}
+.kiosk-toast{flex:none;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 9px;border-radius:7px;font-weight:600;border:1px solid}
+.kiosk-toast.ok{background:#0b2a22;border-color:#14684f;color:#a7f3d0}
+.kiosk-toast.err{background:#2e1019;border-color:#7f1d34;color:#fecdd3}
+.card{flex:none;display:flex;flex-direction:column;gap:8px;padding:9px;background:#0c1a30;border:1px solid #17304f;border-radius:8px}
+.card-title{display:flex;justify-content:space-between;align-items:center;gap:6px;font-weight:700;color:#e0f2fe;font-size:12px}
+.badge{padding:2px 7px;border-radius:99px;font-size:9.5px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
+.badge.avail{background:#0b2a22;color:#6ee7b7;border:1px solid #14684f}
+.badge.issued{background:#33240a;color:#fcd34d;border:1px solid #7a5410}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.field{display:flex;flex-direction:column;gap:3px;min-width:0}
+.field label{font-size:10px;color:#8aa6c4;font-weight:600}
+.field input,.field select{width:100%;font:inherit;font-size:12px;padding:6px 7px;border-radius:6px;border:1px solid #20406a;background:#071225;color:#e6f0fb}
+.field input:focus,.field select:focus{outline:2px solid var(--acc);outline-offset:0;border-color:var(--acc)}
+.btn{font:inherit;font-size:11.5px;font-weight:700;padding:8px 11px;border-radius:7px;border:1px solid #2b79b8;background:#0f4a7a;color:#fff;cursor:pointer}
+.btn:hover{filter:brightness(1.15)}
+.btn:focus-visible,.chip:focus-visible,.menu-op-btn:focus-visible,.tab-btn:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.btn.emerald{background:#0b5d46;border-color:#16a07a}
+.btn.amber{background:#7a5410;border-color:#c58a1a}
+.btn.danger{background:#6b1a2f;border-color:#b83252}
+.btn.ghost{background:transparent;border-color:#2a4a72;color:#a9c7e8}
+.btn.sm{padding:4px 8px;font-size:10.5px}
+.btn-row{display:flex;gap:6px;flex-wrap:wrap}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font:inherit;font-size:10.5px;padding:4px 8px;border-radius:99px;border:1px solid #24507f;background:#0a1f3a;color:#a9d3f5;cursor:pointer}
+.chip:hover{background:#12335a}
+.chip.borrowed{border-color:#7a5410;background:#2a1d08;color:#fcd34d}
+.item-list{display:flex;flex-direction:column;gap:6px}
+.list-item{display:flex;flex-direction:column;gap:3px;padding:7px;background:#08142a;border:1px solid #142b48;border-radius:6px}
+.list-item-head{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.list-item-title{font-weight:600;color:#e6f0fb}
+.list-item-meta{font-size:10.5px;color:#8aa6c4}
+.console-box{max-height:150px;overflow-y:auto;padding:6px;background:#040810;border:1px solid #112238;border-radius:6px;font:10px/1.45 ui-monospace,Menlo,Consolas,monospace}
+.console-line{color:#9db4cc}
+.console-line.success{color:#6ee7b7}.console-line.error{color:#fda4af}.console-line.warn{color:#fcd34d}.console-line.system{color:#7dd3fc}
+.menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.menu-op-btn{display:flex;align-items:center;gap:8px;font:inherit;font-size:11.5px;font-weight:600;padding:7px 8px;border-radius:7px;border:1px solid #1f4068;background:#0a1d36;color:#d7e8fa;cursor:pointer;text-align:left}
+.menu-op-btn:hover{background:#12335a;border-color:#2b6cb0}
+.op-num{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:#12305a;color:#7dd3fc;font-weight:800;font-size:11px}
+.standby-overlay{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;background:rgba(4,8,16,.96)}
+@media (prefers-reduced-motion:reduce){#action-banner{transition:none}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="gl-canvas"></canvas>
+  <div id="css3d-viewport"><div id="device-screen"></div></div>
+</div>
+
+<header id="hud">
+  <div class="brand">
+    <span class="dot"></span>
+    <div>
+      <h1>3D Smart Library Kiosk</h1>
+      <p>Java <code>library_function</code> Interactive Twin</p>
+    </div>
+  </div>
+  <div class="controls">
+    <button class="hud-btn active" data-cam="studio">3/4 Studio</button>
+    <button class="hud-btn" data-cam="screen">Focus Screen</button>
+    <button class="hud-btn" data-cam="shelf">Bookshelf</button>
+    <button class="hud-btn" id="btn-orbit">Auto Orbit: Off</button>
+    <button class="hud-btn active" id="btn-sound">Sound: On</button>
+  </div>
+</header>
+
+<div id="action-banner" class="hidden"><span id="action-badge"></span><span id="action-text"></span></div>
+<div class="hint">Drag outside the terminal screen to orbit &bull; Scroll to zoom &bull; Operate all 13 library functions on the 3D device screen</div>
+<div id="fatal"></div>
+<noscript>This page needs JavaScript and WebGL2.</noscript>
+
+<script>
+(() => {
+'use strict';
+
+const $ = id => document.getElementById(id);
+function showFatal(msg) { const f = $('fatal'); f.textContent = msg; f.style.display = 'block'; }
+window.addEventListener('error', e => showFatal('Script error: ' + e.message + (e.lineno ? ' (line ' + e.lineno + ')' : '')));
+window.addEventListener('unhandledrejection', e => showFatal('Error: ' + (e.reason && e.reason.message || e.reason)));
+
+/* =====================================================================
+   MATH
+   ===================================================================== */
+const Mat4 = {
+    identity() { return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]); },
+    multiply(a, b) {
+        const out = new Float32Array(16);
+        for (let c = 0; c < 4; c++) {
+            const b0 = b[c*4], b1 = b[c*4+1], b2 = b[c*4+2], b3 = b[c*4+3];
+            out[c*4]   = a[0]*b0 + a[4]*b1 + a[8]*b2  + a[12]*b3;
+            out[c*4+1] = a[1]*b0 + a[5]*b1 + a[9]*b2  + a[13]*b3;
+            out[c*4+2] = a[2]*b0 + a[6]*b1 + a[10]*b2 + a[14]*b3;
+            out[c*4+3] = a[3]*b0 + a[7]*b1 + a[11]*b2 + a[15]*b3;
+        }
+        return out;
+    },
+    translation(x, y, z) { return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1]); },
+    scaling(sx, sy, sz) { return new Float32Array([sx,0,0,0, 0,sy,0,0, 0,0,sz,0, 0,0,0,1]); },
+    rotationX(r) { const c = Math.cos(r), s = Math.sin(r); return new Float32Array([1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]); },
+    rotationY(r) { const c = Math.cos(r), s = Math.sin(r); return new Float32Array([c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]); },
+    rotationZ(r) { const c = Math.cos(r), s = Math.sin(r); return new Float32Array([c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1]); },
+    compose(pos, rot, scale) {
+        let m = Mat4.translation(pos[0], pos[1], pos[2]);
+        if (rot[1]) m = Mat4.multiply(m, Mat4.rotationY(rot[1]));
+        if (rot[0]) m = Mat4.multiply(m, Mat4.rotationX(rot[0]));
+        if (rot[2]) m = Mat4.multiply(m, Mat4.rotationZ(rot[2]));
+        if (scale && (scale[0] !== 1 || scale[1] !== 1 || scale[2] !== 1)) m = Mat4.multiply(m, Mat4.scaling(scale[0], scale[1], scale[2]));
+        return m;
+    },
+    perspective(fovY, aspect, near, far) {
+        const f = 1 / Math.tan(fovY / 2), nf = 1 / (near - far);
+        return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+    },
+    lookAt(eye, target, up = [0, 1, 0]) {
+        let zx = eye[0]-target[0], zy = eye[1]-target[1], zz = eye[2]-target[2];
+        let len = Math.hypot(zx, zy, zz) || 1; zx /= len; zy /= len; zz /= len;
+        let xx = up[1]*zz - up[2]*zy, xy = up[2]*zx - up[0]*zz, xz = up[0]*zy - up[1]*zx;
+        len = Math.hypot(xx, xy, xz) || 1; xx /= len; xy /= len; xz /= len;
+        const yx = zy*xz - zz*xy, yy = zz*xx - zx*xz, yz = zx*xy - zy*xx;
+        return new Float32Array([
+            xx,yx,zx,0, xy,yy,zy,0, xz,yz,zz,0,
+            -(xx*eye[0]+xy*eye[1]+xz*eye[2]), -(yx*eye[0]+yy*eye[1]+yz*eye[2]), -(zx*eye[0]+zy*eye[1]+zz*eye[2]), 1
+        ]);
+    },
+    normalMat3(m) {
+        const a00=m[0],a01=m[1],a02=m[2],a10=m[4],a11=m[5],a12=m[6],a20=m[8],a21=m[9],a22=m[10];
+        const b01 = a22*a11 - a12*a21, b11 = -a22*a10 + a12*a20, b21 = a21*a10 - a11*a20;
+        let det = a00*b01 + a01*b11 + a02*b21;
+        if (!det) return new Float32Array([1,0,0, 0,1,0, 0,0,1]);
+        det = 1 / det;
+        return new Float32Array([
+            b01*det, (-a22*a01 + a02*a21)*det, (a12*a01 - a02*a11)*det,
+            b11*det, (a22*a00 - a02*a20)*det, (-a12*a00 + a02*a10)*det,
+            b21*det, (-a21*a00 + a01*a20)*det, (a11*a00 - a01*a10)*det
+        ]);
+    },
+    toCssMatrix3d(m) {
+        const v = [];
+        for (let i = 0; i < 16; i++) v.push((Math.abs(m[i]) < 1e-10 ? 0 : m[i]).toFixed(6));
+        return 'matrix3d(' + v.join(',') + ')';
+    }
+};
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const easeInOutCubic = t => t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
+const easeOutBack = t => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3*Math.pow(t-1, 3) + c1*Math.pow(t-1, 2); };
+const bezier3 = (p0, p1, p2, t) => { const u = 1 - t; return [0,1,2].map(i => u*u*p0[i] + 2*u*t*p1[i] + t*t*p2[i]); };
+
+/* =====================================================================
+   LIBRARY ENGINE (port of library_function.java)
+   ===================================================================== */
+const BOOK_PALETTES = [
+    { cover:'#1e3a5f', accent:'#60a5fa', spine:'#152c4a', foil:'#e2e8f0' },
+    { cover:'#5b1f31', accent:'#fb7185', spine:'#421523', foil:'#fde68a' },
+    { cover:'#164e3f', accent:'#34d399', spine:'#0f382d', foil:'#d1fae5' },
+    { cover:'#4c2c69', accent:'#c084fc', spine:'#371e4d', foil:'#f3e8ff' },
+    { cover:'#713f12', accent:'#fbbf24', spine:'#522c0a', foil:'#fef3c7' },
+    { cover:'#1e293b', accent:'#38bdf8', spine:'#0f172a', foil:'#bae6fd' },
+    { cover:'#7c2d12', accent:'#fb923c', spine:'#581f0b', foil:'#ffedd5' },
+    { cover:'#1f3f58', accent:'#2dd4bf', spine:'#132a3c', foil:'#ccfbf1' }
+];
+const paletteForBookId = id => BOOK_PALETTES[Math.abs(Number(id) || 0) % BOOK_PALETTES.length];
+
+class Book {
+    constructor(name, bookID, availability, author, publication) {
+        this.name = String(name); this.bookID = Number(bookID); this.availability = Boolean(availability);
+        this.author = String(author); this.publication = String(publication);
+        this.palette = paletteForBookId(this.bookID);
+    }
+    displayDetailsLines() {
+        return [`Book Name: ${this.name}`, `Book ID: ${this.bookID}`, `Availability: ${this.availability}`,
+                `Author: ${this.author}`, `Publication: ${this.publication}`, '-------------------------'];
+    }
+}
+class Member {
+    constructor(Mname, MID, MNoOfBooks = 0) {
+        this.Mname = String(Mname); this.MID = Number(MID); this.MNoOfBooks = Number(MNoOfBooks); this.borrowedBookIDs = [];
+    }
+    issueBook(id) { this.borrowedBookIDs.push(Number(id)); this.MNoOfBooks++; }
+    returnBook(id) {
+        const i = this.borrowedBookIDs.indexOf(Number(id));
+        if (i === -1) return false;
+        this.borrowedBookIDs.splice(i, 1); this.MNoOfBooks--; return true;
+    }
+    displayMemberDetailsLines() { return [`Name: ${this.Mname}`, `Member ID: ${this.MID}`, `Books Issued: ${this.MNoOfBooks}`]; }
+}
+class Student extends Member {
+    constructor(Mname, MID, n, enrNO, studentName) { super(Mname, MID, n); this.enrNO = Number(enrNO); this.studentName = String(studentName); this.type = 'Student'; }
+    displayMemberDetailsLines() { return [...super.displayMemberDetailsLines(), `Enrollment Number: ${this.enrNO}`, `Student Name: ${this.studentName}`]; }
+}
+class Staff extends Member {
+    constructor(Mname, MID, n, staffID, StaffName) { super(Mname, MID, n); this.staffID = Number(staffID); this.StaffName = String(StaffName); this.type = 'Staff'; }
+    displayMemberDetailsLines() { return [...super.displayMemberDetailsLines(), `Staff ID: ${this.staffID}`, `Staff Name: ${this.StaffName}`]; }
+}
+class Librarian {
+    constructor(id, name, n, password) { this.librarianID = Number(id); this.librarianName = String(name); this.NoOfLibrarian = Number(n); this.password = String(password); }
+    login(u, p) { return u === this.librarianName && p === this.password; }
+}
+class Transaction {
+    constructor(id, bookID, memberID) {
+        this.transactionID = Number(id); this.bookID = Number(bookID); this.memberID = Number(memberID);
+        this.returned = false; this.timestamp = new Date().toLocaleTimeString();
+    }
+    displayTransactionLines() {
+        return [`Transaction ID: ${this.transactionID}`, `Book ID: ${this.bookID}`, `Member ID: ${this.memberID}`, `Returned: ${this.returned}`, '-------------------------'];
+    }
+}
+
+class LibraryEngine {
+    constructor() {
+        this.books = []; this.students = []; this.staff = []; this.librarians = []; this.transactions = [];
+        this.transactionCount = 1; this.loggedInLibrarian = null; this.consoleLines = []; this.listeners = new Set();
+        this.librarians.push(new Librarian(1, 'admin', 1, 'admin123'));
+        this.log('Librarian added successfully!');
+    }
+    subscribe(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+    emit(event) { for (const fn of this.listeners) fn(event, this); }
+    log(text, level = 'info') {
+        this.consoleLines.unshift({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), time: new Date().toLocaleTimeString([], { hour12: false }), text, level });
+        if (this.consoleLines.length > 80) this.consoleLines.length = 80;
+    }
+    fail(msg, extra) { this.log(msg, 'error'); return Object.assign({ ok: false, message: msg }, extra); }
+    seedDemoData() {
+        this.books = []; this.students = []; this.staff = []; this.transactions = []; this.transactionCount = 1;
+        this.books.push(
+            new Book('Clean Code', 101, true, 'Robert C. Martin', 'Prentice Hall'),
+            new Book('Java Complete Reference', 102, true, 'Herbert Schildt', 'McGraw-Hill'),
+            new Book('Intro to Algorithms', 103, true, 'T. H. Cormen', 'MIT Press'),
+            new Book('Design Patterns', 104, true, 'Erich Gamma', 'Addison-Wesley'),
+            new Book('Operating Systems', 105, true, 'Silberschatz', 'Wiley'),
+            new Book('Database Internals', 106, true, 'Alex Petrov', "O'Reilly")
+        );
+        const s1 = new Student('Aarav Sharma', 201, 0, 2024001, 'Aarav Sharma');
+        const s2 = new Student('Maya Verma', 202, 0, 2024002, 'Maya Verma');
+        const st1 = new Staff('Dr. R. Kapoor', 301, 0, 9001, 'Dr. R. Kapoor');
+        this.students.push(s1, s2); this.staff.push(st1);
+        const b = this.books.find(x => x.bookID === 104);
+        b.availability = false; s1.issueBook(104);
+        this.transactions.push(new Transaction(this.transactionCount++, 104, 201));
+        this.log('Demo catalog loaded (6 books, 3 members, 1 active loan).', 'system');
+        this.emit({ type: 'SYNC_ALL' });
+    }
+    clearAll() {
+        this.books = []; this.students = []; this.staff = []; this.transactions = []; this.transactionCount = 1;
+        this.log('Library catalog cleared.', 'warn'); this.emit({ type: 'SYNC_ALL' });
+    }
+    addBook({ name, bookID, author, publication }) {
+        const id = Number(bookID);
+        if (!name?.trim() || !author?.trim() || !publication?.trim() || !Number.isInteger(id) || id <= 0)
+            return this.fail('Please enter valid Book Name, positive numeric Book ID, Author, and Publication.');
+        if (this.books.some(b => b.bookID === id)) return this.fail('Book ID already exists!');
+        const b = new Book(name.trim(), id, true, author.trim(), publication.trim());
+        this.books.push(b); this.log('Book added successfully!', 'success');
+        this.emit({ type: 'ADD_BOOK', book: b });
+        return { ok: true, message: 'Book added successfully!', book: b };
+    }
+    displayAllBooks() {
+        if (!this.books.length) { this.log('No books available!', 'warn'); return { ok: false, message: 'No books available!', books: [] }; }
+        this.books.forEach(b => b.displayDetailsLines().forEach(l => this.log(l)));
+        this.emit({ type: 'DISPLAY_BOOKS' });
+        return { ok: true, message: `Displayed ${this.books.length} books.`, books: this.books };
+    }
+    searchBook(id) {
+        const n = Number(id), found = this.books.find(b => b.bookID === n);
+        if (found) {
+            this.log('Book found!', 'success'); found.displayDetailsLines().forEach(l => this.log(l));
+            this.emit({ type: 'SEARCH_BOOK', book: found });
+            return { ok: true, message: `Book found: ${found.name}`, book: found };
+        }
+        this.log('Book not found!', 'error'); this.emit({ type: 'NOT_FOUND', target: 'book', id: n });
+        return { ok: false, message: 'Book not found!' };
+    }
+    updateBook(id, { name, author, publication }) {
+        const n = Number(id), idx = this.books.findIndex(b => b.bookID === n);
+        if (idx === -1) return this.fail('Book not found!');
+        if (!name?.trim() || !author?.trim() || !publication?.trim()) return this.fail('Name, author, and publication are required.');
+        const u = new Book(name.trim(), n, this.books[idx].availability, author.trim(), publication.trim());
+        this.books[idx] = u; this.log('Book updated successfully!', 'success');
+        this.emit({ type: 'UPDATE_BOOK', book: u });
+        return { ok: true, message: 'Book updated successfully!', book: u };
+    }
+    deleteBook(id) {
+        const n = Number(id), idx = this.books.findIndex(b => b.bookID === n);
+        if (idx === -1) return this.fail('Book not found!');
+        const t = this.books[idx];
+        if (!t.availability) { this.log('Book is currently issued!', 'error'); this.emit({ type: 'ERROR_PULSE', book: t }); return { ok: false, message: 'Book is currently issued!' }; }
+        this.books.splice(idx, 1); this.log('Book deleted successfully!', 'success');
+        this.emit({ type: 'DELETE_BOOK', book: t });
+        return { ok: true, message: 'Book deleted successfully!', book: t };
+    }
+    addStudent({ Mname, MID, enrNO, studentName }) {
+        const mid = Number(MID), enr = Number(enrNO);
+        if (!Mname?.trim() || !studentName?.trim() || !Number.isInteger(mid) || mid <= 0 || !Number.isInteger(enr) || enr <= 0)
+            return this.fail('Please enter valid Member Name, positive Member ID, Enrollment No, and Student Name.');
+        if (this.searchMember(mid)) return this.fail('Member ID already exists!');
+        const s = new Student(Mname.trim(), mid, 0, enr, studentName.trim());
+        this.students.push(s); this.log('Student registered successfully!', 'success');
+        this.emit({ type: 'REGISTER_MEMBER', member: s });
+        return { ok: true, message: 'Student registered successfully!', member: s };
+    }
+    addStaff({ Mname, MID, staffID, StaffName }) {
+        const mid = Number(MID), sid = Number(staffID);
+        if (!Mname?.trim() || !StaffName?.trim() || !Number.isInteger(mid) || mid <= 0 || !Number.isInteger(sid) || sid <= 0)
+            return this.fail('Please enter valid Member Name, positive Member ID, Staff ID, and Staff Name.');
+        if (this.searchMember(mid)) return this.fail('Member ID already exists!');
+        const s = new Staff(Mname.trim(), mid, 0, sid, StaffName.trim());
+        this.staff.push(s); this.log('Staff registered successfully!', 'success');
+        this.emit({ type: 'REGISTER_MEMBER', member: s });
+        return { ok: true, message: 'Staff registered successfully!', member: s };
+    }
+    searchMember(id) { const n = Number(id); return this.students.find(s => s.MID === n) || this.staff.find(s => s.MID === n) || null; }
+    getAllMembers() { return [...this.students, ...this.staff]; }
+    displayMembers() {
+        const all = this.getAllMembers();
+        if (!all.length) { this.log('No members registered!', 'warn'); return { ok: false, message: 'No members registered!', members: [] }; }
+        all.forEach(m => { m.displayMemberDetailsLines().forEach(l => this.log(l)); this.log('-------------------------'); });
+        return { ok: true, message: `Listed ${all.length} members.`, members: all };
+    }
+    issueBook(memberID, bookID) {
+        const m = this.searchMember(memberID);
+        if (!m) return this.fail('Member not found!');
+        if (m.MNoOfBooks >= 3) return this.fail('Maximum book limit reached! (Limit: 3)');
+        const b = this.books.find(x => x.bookID === Number(bookID));
+        if (!b) return this.fail('Book not found!');
+        if (!b.availability) return this.fail('Book is already issued!');
+        b.availability = false; m.issueBook(b.bookID);
+        const t = new Transaction(this.transactionCount++, b.bookID, m.MID);
+        this.transactions.push(t); this.log('Book issued successfully!', 'success');
+        this.emit({ type: 'ISSUE_BOOK', book: b, member: m, transaction: t });
+        return { ok: true, message: `Issued "${b.name}" to ${m.Mname}`, book: b, member: m, transaction: t };
+    }
+    returnBook(memberID, bookID) {
+        const m = this.searchMember(memberID);
+        if (!m) return this.fail('Member not found!');
+        const bid = Number(bookID);
+        if (!m.returnBook(bid)) return this.fail('This member has not borrowed this book!');
+        const b = this.books.find(x => x.bookID === bid);
+        if (b) b.availability = true;
+        const tx = this.transactions.find(t => t.bookID === bid && t.memberID === m.MID && !t.returned);
+        if (tx) tx.returned = true;
+        this.log('Book returned successfully!', 'success');
+        this.emit({ type: 'RETURN_BOOK', book: b, member: m, transaction: tx });
+        return { ok: true, message: `Returned "${b ? b.name : 'Book #' + bid}" from ${m.Mname}`, book: b, member: m };
+    }
+    displayTransactions() {
+        if (!this.transactions.length) { this.log('No transactions available!', 'warn'); return { ok: false, message: 'No transactions available!', transactions: [] }; }
+        this.transactions.forEach(t => t.displayTransactionLines().forEach(l => this.log(l)));
+        return { ok: true, message: `Showing ${this.transactions.length} transactions.`, transactions: this.transactions };
+    }
+    loginLibrarian(u, p) {
+        const match = this.librarians.find(l => l.login(u, p));
+        if (match) {
+            this.loggedInLibrarian = match; this.log('Login successful!', 'success');
+            this.emit({ type: 'LIBRARIAN_LOGIN', ok: true, librarian: match });
+            return { ok: true, message: 'Login successful!', librarian: match };
+        }
+        this.log('Login unsuccessful!', 'error'); this.emit({ type: 'LIBRARIAN_LOGIN', ok: false });
+        return { ok: false, message: 'Login unsuccessful!' };
+    }
+    logoutLibrarian() { this.loggedInLibrarian = null; this.log('Librarian session locked.'); this.emit({ type: 'LIBRARIAN_LOGOUT' }); }
+}
+
+/* =====================================================================
+   KIOSK UI (rendered on the 3D device screen)
+   ===================================================================== */
+class SoundFX {
+    constructor() { this.enabled = true; this.ctx = null; }
+    _ensure() {
+        if (!this.enabled) return null;
+        if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) this.ctx = new AC(); }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return this.ctx;
+    }
+    play(kind) {
+        const ctx = this._ensure(); if (!ctx) return;
+        const now = ctx.currentTime, osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.connect(gain); gain.connect(ctx.destination);
+        const f = osc.frequency, g = gain.gain;
+        if (kind === 'click') {
+            osc.type = 'sine'; f.setValueAtTime(640, now); f.exponentialRampToValueAtTime(920, now + 0.045);
+            g.setValueAtTime(0.05, now); g.exponentialRampToValueAtTime(0.001, now + 0.05); osc.start(now); osc.stop(now + 0.055);
+        } else if (kind === 'scan') {
+            osc.type = 'triangle'; f.setValueAtTime(520, now); f.exponentialRampToValueAtTime(1040, now + 0.16);
+            g.setValueAtTime(0.08, now); g.exponentialRampToValueAtTime(0.001, now + 0.22); osc.start(now); osc.stop(now + 0.24);
+        } else if (kind === 'error') {
+            osc.type = 'sawtooth'; f.setValueAtTime(210, now); f.linearRampToValueAtTime(140, now + 0.15);
+            g.setValueAtTime(0.06, now); g.exponentialRampToValueAtTime(0.001, now + 0.18); osc.start(now); osc.stop(now + 0.19);
+        }
+    }
+}
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+class KioskUI {
+    constructor(rootEl, engine, scene, onActionBanner) {
+        this.root = rootEl; this.engine = engine; this.scene = scene; this.onActionBanner = onActionBanner;
+        this.sfx = new SoundFX(); this.activeTab = 'desk'; this.toast = null; this.standby = false; this.selectedBookForUpdate = null;
+        this.render();
+    }
+    setToast(ok, message) { this.toast = { ok, message }; this.sfx.play(ok ? 'scan' : 'error'); this.render(); }
+
+    render() {
+        const books = this.engine.books, avail = books.filter(b => b.availability).length;
+        const members = this.engine.getAllMembers(), authed = Boolean(this.engine.loggedInLibrarian);
+        const tabs = [['desk', 'Issue/Ret'], ['books', 'Books'], ['members', 'Members'], ['admin', 'Logs/Auth'], ['menu', '13 Ops']];
+        this.root.classList.toggle('standby', this.standby);
+        this.root.innerHTML = `
+            <div class="kiosk-statusbar">
+                <div class="kiosk-os-title"><span class="status-led ${authed ? 'authed' : ''}"></span><span>LIBRA-KIOSK</span></div>
+                <div class="stat-pills">
+                    <span class="stat-pill">${avail}/${books.length} Avail</span>
+                    <span class="stat-pill">${members.length} Mem</span>
+                    <span class="stat-pill">${authed ? 'ADMIN ON' : 'GUEST'}</span>
+                </div>
+            </div>
+            <nav class="kiosk-tabs">
+                ${tabs.map(([k, l]) => `<button class="tab-btn ${this.activeTab === k ? 'active' : ''}" data-tab="${k}">${l}</button>`).join('')}
+            </nav>
+            <div class="kiosk-body" id="kiosk-body">
+                ${this.toast ? `<div class="kiosk-toast ${this.toast.ok ? 'ok' : 'err'}"><span>${esc(this.toast.message)}</span><button class="btn sm ghost" data-action="dismiss-toast">OK</button></div>` : ''}
+                ${this._tabBody()}
+            </div>
+            ${this.standby ? `
+                <div class="standby-overlay">
+                    <div style="font-size:15px;font-weight:700;color:#bae6fd;">Exiting Library System...</div>
+                    <div style="font-size:11.5px;color:#94a3b8;">Kiosk terminal is in standby mode (Operation 13).</div>
+                    <button class="btn" data-action="wake-kiosk">Wake Terminal</button>
+                </div>` : ''}
+        `;
+        this._bind();
+    }
+
+    _tabBody() {
+        switch (this.activeTab) {
+            case 'desk': return this._desk();
+            case 'books': return this._books();
+            case 'members': return this._members();
+            case 'admin': return this._admin();
+            default: return this._menu();
+        }
+    }
+
+    _guessBorrowerId(bookID) {
+        if (!bookID) return '';
+        const m = this.engine.getAllMembers().find(x => x.borrowedBookIDs.includes(bookID));
+        return m ? m.MID : '';
+    }
+
+    _desk() {
+        const members = this.engine.getAllMembers();
+        const availBooks = this.engine.books.filter(b => b.availability);
+        const issued = this.engine.books.filter(b => !b.availability);
+        return `
+            <div class="card">
+                <div class="card-title"><span>9. Issue Book (3D Scan &amp; Take)</span><span class="badge avail">${availBooks.length} on shelf</span></div>
+                <div class="form-grid">
+                    <div class="field"><label>Member ID</label><select id="issue-mid">
+                        ${members.map(m => `<option value="${m.MID}">${m.MID} - ${esc(m.Mname)} (${m.MNoOfBooks}/3)</option>`).join('')}
+                        ${members.length === 0 ? '<option value="">No members</option>' : ''}
+                    </select></div>
+                    <div class="field"><label>Book ID</label><select id="issue-bid">
+                        ${availBooks.map(b => `<option value="${b.bookID}">#${b.bookID} - ${esc(b.name)}</option>`).join('')}
+                        ${availBooks.length === 0 ? '<option value="">None available</option>' : ''}
+                    </select></div>
+                </div>
+                <div class="btn-row"><button class="btn" id="btn-issue-book">Issue &amp; Animate 3D Book</button></div>
+                ${availBooks.length ? `<div class="chips">${availBooks.slice(0, 6).map(b => `<button class="chip" data-quick-issue="${b.bookID}">Take #${b.bookID}: ${esc(b.name.slice(0, 14))}</button>`).join('')}</div>` : ''}
+            </div>
+            <div class="card">
+                <div class="card-title"><span>10. Return Book (3D Scan &amp; Shelve)</span><span class="badge issued">${issued.length} loaned</span></div>
+                <div class="form-grid">
+                    <div class="field"><label>Member ID</label><input id="return-mid" type="number" placeholder="e.g. 201" value="${this._guessBorrowerId(issued[0]?.bookID)}" /></div>
+                    <div class="field"><label>Book ID</label><input id="return-bid" type="number" placeholder="e.g. 104" value="${issued[0]?.bookID ?? ''}" /></div>
+                </div>
+                <div class="btn-row"><button class="btn emerald" id="btn-return-book">Return &amp; Reshelve 3D Book</button></div>
+                ${issued.length ? `<div class="chips">${issued.map(b => {
+                    const br = this.engine.getAllMembers().find(m => m.borrowedBookIDs.includes(b.bookID));
+                    return `<button class="chip borrowed" data-quick-return="${b.bookID}" data-quick-mid="${br ? br.MID : ''}">Return #${b.bookID} (${br ? esc(br.Mname.split(' ')[0]) : 'Loaned'})</button>`;
+                }).join('')}</div>` : '<div class="list-item-meta">No books currently checked out.</div>'}
+            </div>`;
+    }
+
+    _books() {
+        const e = this.selectedBookForUpdate;
+        return `
+            <div class="card">
+                <div class="card-title"><span>${e ? `4. Update Book #${e.bookID}` : '1. Add New Book'}</span>${e ? '<button class="btn sm ghost" id="btn-cancel-edit">Cancel</button>' : ''}</div>
+                <div class="form-grid">
+                    <div class="field"><label>Book Name</label><input id="book-name" type="text" placeholder="e.g. Clean Architecture" value="${e ? esc(e.name) : ''}" /></div>
+                    <div class="field"><label>Book ID</label><input id="book-id" type="number" placeholder="e.g. 107" value="${e ? e.bookID : ''}" ${e ? 'disabled' : ''} /></div>
+                    <div class="field"><label>Author</label><input id="book-author" type="text" placeholder="Author name" value="${e ? esc(e.author) : ''}" /></div>
+                    <div class="field"><label>Publication</label><input id="book-pub" type="text" placeholder="Publisher" value="${e ? esc(e.publication) : ''}" /></div>
+                </div>
+                <div class="btn-row">${e ? '<button class="btn amber" id="btn-update-book">Save Book Update</button>' : '<button class="btn emerald" id="btn-add-book">Add Book to 3D Shelf</button>'}</div>
+            </div>
+            <div class="card">
+                <div class="card-title"><span>3. Search Book by ID</span></div>
+                <div class="btn-row" style="align-items:center;">
+                    <div class="field" style="flex:1;"><input id="search-book-id" type="number" placeholder="Enter Book ID (e.g. 101)" /></div>
+                    <button class="btn sm" id="btn-search-book">Search &amp; Spotlight</button>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-title"><span>2. Catalog (${this.engine.books.length})</span><button class="btn sm ghost" id="btn-display-books">Log All</button></div>
+                <div class="item-list">
+                    ${this.engine.books.length === 0 ? '<div class="list-item-meta">No books available!</div>' : ''}
+                    ${this.engine.books.map(b => `
+                        <div class="list-item">
+                            <div class="list-item-head"><span class="list-item-title">#${b.bookID} &bull; ${esc(b.name)}</span><span class="badge ${b.availability ? 'avail' : 'issued'}">${b.availability ? 'AVAILABLE' : 'ISSUED'}</span></div>
+                            <div class="list-item-meta">${esc(b.author)} &bull; ${esc(b.publication)}</div>
+                            <div class="btn-row" style="margin-top:3px;">
+                                <button class="btn sm ghost" data-inspect-book="${b.bookID}">3D View</button>
+                                <button class="btn sm ghost" data-edit-book="${b.bookID}">Update</button>
+                                <button class="btn sm danger" data-delete-book="${b.bookID}">Delete</button>
+                            </div>
+                        </div>`).join('')}
+                </div>
+            </div>`;
+    }
+
+    _members() {
+        const members = this.engine.getAllMembers();
+        return `
+            <div class="card">
+                <div class="card-title"><span>6. Register Student</span></div>
+                <div class="form-grid">
+                    <div class="field"><label>Member Name</label><input id="stu-mname" type="text" placeholder="Riya Patel" /></div>
+                    <div class="field"><label>Member ID (MID)</label><input id="stu-mid" type="number" placeholder="203" /></div>
+                    <div class="field"><label>Enrollment No</label><input id="stu-enr" type="number" placeholder="2024003" /></div>
+                    <div class="field"><label>Student Name</label><input id="stu-name" type="text" placeholder="Riya Patel" /></div>
+                </div>
+                <button class="btn" id="btn-reg-student">Register Student &amp; Mint ID Card</button>
+            </div>
+            <div class="card">
+                <div class="card-title"><span>7. Register Staff</span></div>
+                <div class="form-grid">
+                    <div class="field"><label>Member Name</label><input id="stf-mname" type="text" placeholder="Prof. Mehta" /></div>
+                    <div class="field"><label>Member ID (MID)</label><input id="stf-mid" type="number" placeholder="302" /></div>
+                    <div class="field"><label>Staff ID</label><input id="stf-id" type="number" placeholder="9002" /></div>
+                    <div class="field"><label>Staff Name</label><input id="stf-name" type="text" placeholder="Prof. Mehta" /></div>
+                </div>
+                <button class="btn emerald" id="btn-reg-staff">Register Staff &amp; Mint ID Card</button>
+            </div>
+            <div class="card">
+                <div class="card-title"><span>8. Registered Members (${members.length})</span><button class="btn sm ghost" id="btn-display-members">Log All</button></div>
+                <div class="item-list">
+                    ${members.length === 0 ? '<div class="list-item-meta">No members registered!</div>' : ''}
+                    ${members.map(m => `
+                        <div class="list-item">
+                            <div class="list-item-head"><span class="list-item-title">${esc(m.Mname)} (MID: ${m.MID})</span><span class="badge ${m.type === 'Staff' ? 'issued' : 'avail'}">${m.type.toUpperCase()} &bull; ${m.MNoOfBooks}/3</span></div>
+                            <div class="list-item-meta">${m.type === 'Student' ? `Enr: ${m.enrNO}` : `Staff ID: ${m.staffID}`}${m.borrowedBookIDs.length ? ` &bull; Borrowed: [${m.borrowedBookIDs.join(', ')}]` : ' &bull; No active loans'}</div>
+                        </div>`).join('')}
+                </div>
+            </div>`;
+    }
+
+    _admin() {
+        const authed = this.engine.loggedInLibrarian, txs = this.engine.transactions;
+        return `
+            <div class="card">
+                <div class="card-title"><span>12. Librarian Login</span><span class="badge ${authed ? 'avail' : 'issued'}">${authed ? 'AUTHENTICATED' : 'LOCKED'}</span></div>
+                ${authed ? `
+                    <div class="list-item-meta">Signed in as <strong>${esc(authed.librarianName)}</strong> (ID #${authed.librarianID})</div>
+                    <button class="btn ghost" id="btn-logout-lib">Lock Session</button>
+                ` : `
+                    <div class="form-grid">
+                        <div class="field"><label>Username</label><input id="lib-user" type="text" value="admin" /></div>
+                        <div class="field"><label>Password</label><input id="lib-pass" type="password" value="admin123" /></div>
+                    </div>
+                    <button class="btn emerald" id="btn-login-lib">Login (default: admin / admin123)</button>`}
+            </div>
+            <div class="card">
+                <div class="card-title"><span>11. Transactions (${txs.length})</span><button class="btn sm ghost" id="btn-display-tx">Log All</button></div>
+                <div class="item-list">
+                    ${txs.length === 0 ? '<div class="list-item-meta">No transactions available!</div>' : ''}
+                    ${[...txs].reverse().map(t => `
+                        <div class="list-item">
+                            <div class="list-item-head"><span class="list-item-title">TX #${t.transactionID} &bull; Book #${t.bookID}</span><span class="badge ${t.returned ? 'avail' : 'issued'}">${t.returned ? 'RETURNED' : 'ACTIVE LOAN'}</span></div>
+                            <div class="list-item-meta">Member ID: ${t.memberID} &bull; ${esc(t.timestamp)}</div>
+                        </div>`).join('')}
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-title"><span>Java Console Output</span>
+                    <div class="btn-row" style="gap:4px;"><button class="btn sm ghost" id="btn-seed-demo">Reset Demo</button><button class="btn sm danger" id="btn-clear-all">Clear</button></div>
+                </div>
+                <div class="console-box">${this.engine.consoleLines.slice(0, 20).map(l => `<div class="console-line ${l.level}">[${l.time}] ${esc(l.text)}</div>`).join('')}</div>
+            </div>`;
+    }
+
+    _menu() {
+        const ops = [
+            [1, 'Add Book', 'books'], [2, 'Display Books', 'books'], [3, 'Search Book', 'books'], [4, 'Update Book', 'books'],
+            [5, 'Delete Book', 'books'], [6, 'Register Student', 'members'], [7, 'Register Staff', 'members'], [8, 'Display Members', 'members'],
+            [9, 'Issue Book', 'desk'], [10, 'Return Book', 'desk'], [11, 'Display Transactions', 'admin'], [12, 'Librarian Login', 'admin'],
+            [13, 'Exit (Standby)', 'exit']
+        ];
+        return `
+            <div class="card">
+                <div class="card-title"><span>Java Switch Menu (1 - 13)</span></div>
+                <div class="menu-grid">
+                    ${ops.map(([n, label, tab]) => `<button class="menu-op-btn" data-menu-op="${n}" data-target-tab="${tab}"><span class="op-num">${n}</span><span>${label}</span></button>`).join('')}
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-title"><span>Recent System Output</span></div>
+                <div class="console-box">${this.engine.consoleLines.slice(0, 8).map(l => `<div class="console-line ${l.level}">[${l.time}] ${esc(l.text)}</div>`).join('')}</div>
+            </div>`;
+    }
+
+    _bind() {
+        const R = this.root, E = this.engine;
+        const q = s => R.querySelector(s);
+        const val = s => q(s).value;
+        const on = (s, fn) => { const el = q(s); if (el) el.addEventListener('click', fn); };
+        const each = (s, fn) => R.querySelectorAll(s).forEach(el => el.addEventListener('click', () => fn(el)));
+        const done = (res, banner) => { if (res.ok && banner) this.onActionBanner(...banner(res)); this.setToast(res.ok, res.message); };
+        const issueBanner = r => ['ISSUING BOOK', `Book #${r.book.bookID} "${r.book.name}" -> ${r.member.Mname}`];
+
+        each('[data-tab]', el => { this.sfx.play('click'); this.activeTab = el.dataset.tab; this.render(); });
+        on('[data-action="dismiss-toast"]', () => { this.toast = null; this.render(); });
+        on('[data-action="wake-kiosk"]', () => {
+            this.sfx.play('scan'); this.standby = false; this.scene.standbyMode = false;
+            E.log('Kiosk terminal resumed.', 'system'); this.render();
+        });
+
+        on('#btn-issue-book', () => done(E.issueBook(val('#issue-mid'), val('#issue-bid')), issueBanner));
+        each('[data-quick-issue]', el => done(E.issueBook(val('#issue-mid'), el.dataset.quickIssue), issueBanner));
+        on('#btn-return-book', () => {
+            const bid = val('#return-bid');
+            done(E.returnBook(val('#return-mid'), bid), r => ['RETURNING BOOK', `Book #${bid} returned by ${r.member.Mname}`]);
+        });
+        each('[data-quick-return]', el => {
+            const bid = el.dataset.quickReturn, mid = el.dataset.quickMid || val('#return-mid');
+            done(E.returnBook(mid, bid), r => ['RETURNING BOOK', `Book #${bid} returned by ${r.member.Mname}`]);
+        });
+
+        on('#btn-add-book', () => done(
+            E.addBook({ name: val('#book-name'), bookID: val('#book-id'), author: val('#book-author'), publication: val('#book-pub') }),
+            r => ['NEW BOOK', `Adding #${r.book.bookID} "${r.book.name}" to 3D shelf`]));
+        if (this.selectedBookForUpdate) on('#btn-update-book', () => {
+            const id = this.selectedBookForUpdate.bookID;
+            const res = E.updateBook(id, { name: val('#book-name'), author: val('#book-author'), publication: val('#book-pub') });
+            if (res.ok) this.selectedBookForUpdate = null;
+            done(res, r => ['UPDATED BOOK', `Refreshed Book #${id} "${r.book.name}"`]);
+        });
+        on('#btn-cancel-edit', () => { this.selectedBookForUpdate = null; this.render(); });
+        on('#btn-search-book', () => done(E.searchBook(val('#search-book-id')),
+            r => ['BOOK FOUND', `#${r.book.bookID} "${r.book.name}" (${r.book.availability ? 'Available' : 'Issued'})`]));
+        on('#btn-display-books', () => done(E.displayAllBooks()));
+        each('[data-inspect-book]', el => done(E.searchBook(el.dataset.inspectBook), r => ['BOOK SPOTLIGHT', `#${r.book.bookID} "${r.book.name}"`]));
+        each('[data-edit-book]', el => {
+            this.selectedBookForUpdate = E.books.find(b => b.bookID === Number(el.dataset.editBook)) || null;
+            this.sfx.play('click'); this.render();
+        });
+        each('[data-delete-book]', el => {
+            const id = Number(el.dataset.deleteBook);
+            done(E.deleteBook(id), () => ['DELETED BOOK', `Removed Book #${id} from shelf`]);
+        });
+
+        on('#btn-reg-student', () => done(
+            E.addStudent({ Mname: val('#stu-mname'), MID: val('#stu-mid'), enrNO: val('#stu-enr'), studentName: val('#stu-name') }),
+            r => ['STUDENT REGISTERED', `Minted 3D Card for ${r.member.Mname} (MID: ${r.member.MID})`]));
+        on('#btn-reg-staff', () => done(
+            E.addStaff({ Mname: val('#stf-mname'), MID: val('#stf-mid'), staffID: val('#stf-id'), StaffName: val('#stf-name') }),
+            r => ['STAFF REGISTERED', `Minted 3D Card for ${r.member.Mname} (MID: ${r.member.MID})`]));
+        on('#btn-display-members', () => done(E.displayMembers()));
+
+        on('#btn-login-lib', () => done(E.loginLibrarian(val('#lib-user'), val('#lib-pass')),
+            r => ['LIBRARIAN AUTH', `Welcome, ${r.librarian.librarianName}! Terminal unlocked.`]));
+        on('#btn-logout-lib', () => { E.logoutLibrarian(); this.setToast(true, 'Librarian session locked.'); });
+        on('#btn-display-tx', () => done(E.displayTransactions()));
+        on('#btn-seed-demo', () => { E.seedDemoData(); this.setToast(true, 'Demo catalog restored.'); });
+        on('#btn-clear-all', () => { E.clearAll(); this.setToast(true, 'Catalog cleared.'); });
+
+        each('[data-menu-op]', el => {
+            const op = Number(el.dataset.menuOp);
+            this.sfx.play('click');
+            if (op === 13) {
+                this.standby = true; this.scene.standbyMode = true;
+                E.log('Exiting Library System...', 'system'); this.render(); return;
+            }
+            if (op === 2) E.displayAllBooks();
+            if (op === 8) E.displayMembers();
+            if (op === 11) E.displayTransactions();
+            this.activeTab = el.dataset.targetTab; this.render();
+        });
+    }
+}
+
+/* =====================================================================
+   WEBGL2 SHADERS
+   ===================================================================== */
+const MAIN_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+uniform mat3 uNormalMat;
+out vec3 vWorldPos;
+out vec3 vNormal;
+out vec2 vUv;
+void main() {
+    vec4 wp = uModel * vec4(aPos, 1.0);
+    vWorldPos = wp.xyz;
+    vNormal = normalize(uNormalMat * aNorm);
+    vUv = aUv;
+    gl_Position = uViewProj * wp;
+}`;
+
+const MAIN_FS = `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUv;
+uniform vec3 uCamPos;
+uniform vec3 uBaseColor;
+uniform vec3 uEmissive;
+uniform float uSpecPower;
+uniform float uSpecStrength;
+uniform float uAlpha;
+uniform float uUseTex;
+uniform sampler2D uTex;
+uniform vec3 uScannerPos;
+uniform vec3 uScannerColor;
+uniform float uScannerGlow;
+out vec4 fragColor;
+
+vec3 calcPointLight(vec3 lightPos, vec3 lightCol, vec3 N, vec3 V, vec3 albedo, float attenScale) {
+    vec3 Lvec = lightPos - vWorldPos;
+    float d = length(Lvec);
+    vec3 L = Lvec / max(d, 0.001);
+    float atten = 1.0 / (1.0 + attenScale * d * d);
+    float diff = max(dot(N, L), 0.0);
+    vec3 H = normalize(L + V);
+    float spec = pow(max(dot(N, H), 0.0), uSpecPower) * uSpecStrength;
+    return (albedo * diff + vec3(spec)) * lightCol * atten;
+}
+
+void main() {
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(uCamPos - vWorldPos);
+    vec3 albedo = uBaseColor;
+    if (uUseTex > 0.5) {
+        vec4 texel = texture(uTex, vUv);
+        albedo = mix(uBaseColor, texel.rgb, texel.a);
+    }
+    float hemi = N.y * 0.5 + 0.5;
+    vec3 ambient = mix(vec3(0.11, 0.13, 0.19), vec3(0.26, 0.30, 0.40), hemi) * albedo;
+
+    vec3 keyDir = normalize(vec3(-0.45, 0.85, 0.65));
+    float keyDiff = max(dot(N, keyDir), 0.0);
+    vec3 keyH = normalize(keyDir + V);
+    float keySpec = pow(max(dot(N, keyH), 0.0), uSpecPower) * uSpecStrength;
+    vec3 keyLight = (albedo * keyDiff + vec3(keySpec)) * vec3(1.05, 0.98, 0.90) * 0.95;
+
+    vec3 rimDir = normalize(vec3(0.55, 0.40, -0.75));
+    float rimDiff = max(dot(N, rimDir), 0.0);
+    vec3 rimLight = albedo * rimDiff * vec3(0.28, 0.58, 0.95) * 0.45;
+
+    vec3 p1 = calcPointLight(vec3(-1.6, 0.8, 1.4), vec3(0.40, 0.72, 1.0), N, V, albedo, 0.08);
+    vec3 p2 = calcPointLight(vec3(2.3, 1.2, 0.4), vec3(1.0, 0.82, 0.56), N, V, albedo, 0.11);
+    vec3 p3 = calcPointLight(uScannerPos, uScannerColor * (0.6 + uScannerGlow * 1.8), N, V, albedo, 0.55);
+
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2) * uSpecStrength * 0.32;
+    vec3 color = ambient + keyLight + rimLight + p1 + p2 + p3 + uEmissive + vec3(0.35, 0.65, 1.0) * fresnel;
+    fragColor = vec4(color, uAlpha);
+}`;
+
+const PARTICLE_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in float aSize;
+layout(location = 2) in vec4 aColor;
+uniform mat4 uViewProj;
+uniform float uPixelRatio;
+out vec4 vColor;
+void main() {
+    vColor = aColor;
+    vec4 clip = uViewProj * vec4(aPos, 1.0);
+    gl_Position = clip;
+    gl_PointSize = clamp((aSize * uPixelRatio) / max(clip.w, 0.1), 2.0, 48.0);
+}`;
+
+const PARTICLE_FS = `#version 300 es
+precision highp float;
+in vec4 vColor;
+out vec4 fragColor;
+void main() {
+    vec2 p = gl_PointCoord * 2.0 - 1.0;
+    float r2 = dot(p, p);
+    if (r2 > 1.0) discard;
+    fragColor = vec4(vColor.rgb, vColor.a * exp(-r2 * 3.2));
+}`;
+
+/* =====================================================================
+   GEOMETRY + TEXTURES
+   ===================================================================== */
+function uploadMesh(gl, positions, normals, uvs, indices) {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const attr = (loc, data, size) => {
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+    };
+    attr(0, positions, 3); attr(1, normals, 3); attr(2, uvs, 2);
+    const ib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { vao, count: indices.length };
+}
+
+function createBoxMesh(gl) {
+    const h = 0.5;
+    const positions = [
+        -h,-h, h,  h,-h, h,  h, h, h, -h, h, h,
+         h,-h,-h, -h,-h,-h, -h, h,-h,  h, h,-h,
+         h,-h, h,  h,-h,-h,  h, h,-h,  h, h, h,
+        -h,-h,-h, -h,-h, h, -h, h, h, -h, h,-h,
+        -h, h, h,  h, h, h,  h, h,-h, -h, h,-h,
+        -h,-h,-h,  h,-h,-h,  h,-h, h, -h,-h, h
+    ];
+    const normals = [
+        0,0,1, 0,0,1, 0,0,1, 0,0,1,   0,0,-1, 0,0,-1, 0,0,-1, 0,0,-1,
+        1,0,0, 1,0,0, 1,0,0, 1,0,0,  -1,0,0, -1,0,0, -1,0,0, -1,0,0,
+        0,1,0, 0,1,0, 0,1,0, 0,1,0,   0,-1,0, 0,-1,0, 0,-1,0, 0,-1,0
+    ];
+    const uvs = [], indices = [];
+    for (let i = 0; i < 6; i++) { uvs.push(0,1, 1,1, 1,0, 0,0); const o = i * 4; indices.push(o, o+1, o+2, o, o+2, o+3); }
+    return uploadMesh(gl, positions, normals, uvs, indices);
+}
+
+function createCylinderMesh(gl, rTop = 0.5, rBot = 0.5, height = 1, segs = 32) {
+    const pos = [], norm = [], uv = [], idx = [];
+    const hh = height / 2, slope = (rBot - rTop) / height;
+    for (let i = 0; i <= segs; i++) {
+        const u = i / segs, a = u * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        const nl = Math.hypot(ca, slope, sa) || 1;
+        pos.push(ca * rTop, hh, sa * rTop);  norm.push(ca / nl, slope / nl, sa / nl); uv.push(u, 0);
+        pos.push(ca * rBot, -hh, sa * rBot); norm.push(ca / nl, slope / nl, sa / nl); uv.push(u, 1);
+    }
+    // Counter-clockwise when seen from outside, so back-face culling keeps the outer wall.
+    for (let i = 0; i < segs; i++) { const k = i * 2; idx.push(k, k + 3, k + 1, k, k + 2, k + 3); }
+
+    const topC = pos.length / 3;
+    pos.push(0, hh, 0); norm.push(0, 1, 0); uv.push(0.5, 0.5);
+    for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        pos.push(ca * rTop, hh, sa * rTop); norm.push(0, 1, 0); uv.push(ca * 0.5 + 0.5, sa * 0.5 + 0.5);
+    }
+    for (let i = 0; i < segs; i++) idx.push(topC, topC + i + 2, topC + i + 1);
+
+    const botC = pos.length / 3;
+    pos.push(0, -hh, 0); norm.push(0, -1, 0); uv.push(0.5, 0.5);
+    for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        pos.push(ca * rBot, -hh, sa * rBot); norm.push(0, -1, 0); uv.push(ca * 0.5 + 0.5, sa * 0.5 + 0.5);
+    }
+    for (let i = 0; i < segs; i++) idx.push(botC, botC + i + 1, botC + i + 2);
+    return uploadMesh(gl, pos, norm, uv, idx);
+}
+
+function compileProgram(gl, vsSrc, fsSrc) {
+    const sh = (type, src) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src); gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader compile failed: ' + gl.getShaderInfoLog(s));
+        return s;
+    };
+    const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Shader link failed: ' + gl.getProgramInfoLog(p));
+    return p;
+}
+
+function textureFromCanvas(gl, cv, mip) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    if (mip) gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+}
+
+function wrapLines(ctx, text, maxWidth, maxLines = 3) {
+    const words = String(text || '').split(/\s+/), lines = [];
+    let cur = '';
+    for (const w of words) {
+        const test = cur ? cur + ' ' + w : w;
+        if (ctx.measureText(test).width <= maxWidth) cur = test;
+        else { if (cur) lines.push(cur); cur = w; if (lines.length === maxLines - 1) break; }
+    }
+    if (cur && lines.length < maxLines) lines.push(cur);
+    return lines;
+}
+
+function createBookCoverTexture(gl, book) {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 360;
+    const ctx = cv.getContext('2d'), pal = book.palette;
+    const grad = ctx.createLinearGradient(0, 0, 256, 360);
+    grad.addColorStop(0, pal.cover); grad.addColorStop(1, pal.spine);
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 360);
+    ctx.strokeStyle = pal.accent + '33'; ctx.lineWidth = 2;
+    ctx.strokeRect(14, 14, 228, 332); ctx.strokeRect(20, 20, 216, 320);
+    ctx.fillStyle = pal.accent; ctx.fillRect(0, 0, 12, 360);
+    ctx.fillStyle = 'rgba(15,23,42,0.72)'; ctx.fillRect(28, 30, 88, 28);
+    ctx.strokeStyle = pal.accent; ctx.lineWidth = 1.5; ctx.strokeRect(28, 30, 88, 28);
+    ctx.fillStyle = pal.foil; ctx.font = 'bold 14px ui-monospace, monospace'; ctx.fillText('ID #' + book.bookID, 38, 49);
+    ctx.beginPath(); ctx.arc(216, 44, 7, 0, Math.PI * 2);
+    ctx.fillStyle = book.availability ? '#34d399' : '#f59e0b'; ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
+    let y = 115;
+    for (const line of wrapLines(ctx, book.name, 198, 4)) { ctx.fillText(line, 28, y); y += 32; }
+    ctx.fillStyle = pal.accent; ctx.fillRect(28, y + 10, 74, 3);
+    ctx.fillStyle = pal.foil; ctx.font = '600 16px system-ui, -apple-system, sans-serif'; ctx.fillText(book.author.slice(0, 24), 28, 285);
+    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = '13px system-ui, -apple-system, sans-serif'; ctx.fillText(book.publication.slice(0, 26), 28, 312);
+    return textureFromCanvas(gl, cv, true);
+}
+
+function createBookSpineTexture(gl, book) {
+    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 360;
+    const ctx = cv.getContext('2d'), pal = book.palette;
+    ctx.fillStyle = pal.spine; ctx.fillRect(0, 0, 64, 360);
+    ctx.fillStyle = pal.accent; ctx.fillRect(6, 22, 52, 5); ctx.fillRect(6, 330, 52, 5);
+    ctx.save(); ctx.translate(38, 295); ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 18px system-ui, -apple-system, sans-serif'; ctx.fillText(book.name.slice(0, 18), 0, 0);
+    ctx.restore();
+    ctx.fillStyle = pal.foil; ctx.font = 'bold 13px ui-monospace, monospace'; ctx.textAlign = 'center'; ctx.fillText('#' + book.bookID, 32, 318);
+    return textureFromCanvas(gl, cv, true);
+}
+
+function createPageTexture(gl) {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 340;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#f8f5ec'; ctx.fillRect(0, 0, 256, 340);
+    ctx.fillStyle = '#cbd5e1';
+    for (let y = 34; y < 305; y += 16) ctx.fillRect(28, y, (y % 48 === 0) ? 140 : 196, 5);
+    ctx.fillStyle = '#94a3b8'; ctx.fillRect(28, 18, 90, 6);
+    return textureFromCanvas(gl, cv, true);
+}
+
+function createMemberCardTexture(gl, member) {
+    const cv = document.createElement('canvas'); cv.width = 320; cv.height = 200;
+    const ctx = cv.getContext('2d'), staff = member?.type === 'Staff';
+    const g = ctx.createLinearGradient(0, 0, 320, 200);
+    g.addColorStop(0, staff ? '#3b1d5e' : '#0f3460'); g.addColorStop(1, '#0b1120');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 320, 200);
+    ctx.strokeStyle = staff ? '#c084fc' : '#38bdf8'; ctx.lineWidth = 3; ctx.strokeRect(8, 8, 304, 184);
+    ctx.fillStyle = '#fbbf24'; ctx.fillRect(24, 68, 42, 30);
+    ctx.fillStyle = staff ? '#e9d5ff' : '#bae6fd'; ctx.font = 'bold 13px ui-monospace, monospace';
+    ctx.fillText(staff ? 'LIBRARY STAFF PASS' : 'STUDENT LIBRARY PASS', 24, 34);
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 22px system-ui, sans-serif'; ctx.fillText((member?.Mname || 'MEMBER').slice(0, 20), 24, 134);
+    ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 15px ui-monospace, monospace';
+    ctx.fillText(`MID: ${member?.MID ?? '---'}   BOOKS: ${member?.MNoOfBooks ?? 0}/3`, 24, 168);
+    return textureFromCanvas(gl, cv, false);
+}
+
+/* =====================================================================
+   3D SCENE
+   ===================================================================== */
+const CSS_SCALE = 200;
+const KIOSK_POS = [-1.62, 0.14, 0.28];
+const KIOSK_ROT = [-0.08, 0.25, 0.0];
+const SCANNER_POS = [0.42, -1.59, 0.88];
+const SHOWCASE_POS = [0.42, -0.58, 0.72];
+const SHELF_POS = [2.42, -0.08, -0.45];
+const SHELF_ROT = [0, -0.26, 0];
+const CARD_DOCK_POS = [-0.42, -1.56, 1.05];
+
+const hexToRgb = hex => { const h = hex.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255); };
+
+class Library3DScene {
+    constructor(canvas, engine) {
+        this.canvas = canvas; this.engine = engine;
+        this.gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
+        if (!this.gl) throw new Error('WebGL2 is not available in this browser or device.');
+
+        this.fovY = (42 * Math.PI) / 180;
+        this.camState = { yaw: 0.05, pitch: 0.16, dist: 6.15, target: [0.22, -0.18, 0.12] };
+        this.camGoal = { ...this.camState, target: [...this.camState.target] };
+        this.fit = 1;
+        this.autoOrbit = false; this.orbitPhase = 0; this.isScreenInteracting = false; this.orbitPauseUntil = 0; this.standbyMode = false;
+
+        this.deviceGlow = [0.22, 0.74, 0.97]; this.deviceGlowTarget = [0.22, 0.74, 0.97];
+        this.scannerColor = [0.22, 0.74, 0.97]; this.scannerGlow = 0.25;
+
+        this.bookVisuals = new Map(); this.activeAnimation = null; this.animQueue = [];
+        this.cardAnim = null; this.memberCardTex = null; this.highlightedBookId = null;
+        this.particles = []; this.time = 0;
+
+        this._initGL();
+        this.syncBooksFromEngine();
+    }
+
+    _initGL() {
+        const gl = this.gl;
+        this.mainProg = compileProgram(gl, MAIN_VS, MAIN_FS);
+        this.partProg = compileProgram(gl, PARTICLE_VS, PARTICLE_FS);
+        this.boxMesh = createBoxMesh(gl);
+        this.cylMesh = createCylinderMesh(gl, 0.5, 0.5, 1, 36);
+        this.pageTex = createPageTexture(gl);
+
+        this.partVao = gl.createVertexArray();
+        this.partBuf = gl.createBuffer();
+        gl.bindVertexArray(this.partVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.partBuf);
+        gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+        gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 32, 12);
+        gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
+        gl.bindVertexArray(null);
+
+        this.u = {};
+        for (const n of ['uModel','uViewProj','uNormalMat','uCamPos','uBaseColor','uEmissive','uSpecPower','uSpecStrength','uAlpha','uUseTex','uTex','uScannerPos','uScannerColor','uScannerGlow'])
+            this.u[n] = gl.getUniformLocation(this.mainProg, n);
+        this.pu = { uViewProj: gl.getUniformLocation(this.partProg, 'uViewProj'), uPixelRatio: gl.getUniformLocation(this.partProg, 'uPixelRatio') };
+
+        gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+    }
+
+    resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight;
+        const pw = Math.floor(w * dpr), ph = Math.floor(h * dpr);
+        if (this.canvas.width !== pw || this.canvas.height !== ph) { this.canvas.width = pw; this.canvas.height = ph; }
+        this.viewportW = w; this.viewportH = h; this.dpr = dpr;
+        this.fit = clamp(1.25 / (w / Math.max(1, h)), 1, 2.2); // pull the camera back on narrow screens
+        this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    }
+
+    setCameraPreset(p) {
+        if (p === 'studio') this.camGoal = { yaw: 0.05, pitch: 0.16, dist: 6.15, target: [0.22, -0.18, 0.12] };
+        else if (p === 'screen') this.camGoal = { yaw: -0.25, pitch: 0.08, dist: 4.15, target: [-1.52, 0.12, 0.28] };
+        else if (p === 'shelf') this.camGoal = { yaw: 0.34, pitch: 0.18, dist: 5.2, target: [1.48, -0.25, 0.15] };
+    }
+    orbitBy(dx, dy) {
+        this.camGoal.yaw = clamp(this.camGoal.yaw - dx * 0.006, -1.25, 1.25);
+        this.camGoal.pitch = clamp(this.camGoal.pitch + dy * 0.005, -0.25, 0.85);
+    }
+    zoomBy(d) { this.camGoal.dist = clamp(this.camGoal.dist + d * 0.004, 3.4, 9.2); }
+
+    getCameraVectors() {
+        const { yaw, pitch, dist, target } = this.camState, d = dist * this.fit, cp = Math.cos(pitch);
+        return { eye: [target[0] + d * cp * Math.sin(yaw), target[1] + d * Math.sin(pitch), target[2] + d * cp * Math.cos(yaw)], target };
+    }
+    getViewMatrix() { const { eye, target } = this.getCameraVectors(); return Mat4.lookAt(eye, target, [0, 1, 0]); }
+    getDeviceScreenModelMatrix() { return Mat4.multiply(Mat4.compose(KIOSK_POS, KIOSK_ROT, [1, 1, 1]), Mat4.translation(0, 0, 0.086)); }
+    isScreenFacingCamera() {
+        const { eye } = this.getCameraVectors(), m = this.getDeviceScreenModelMatrix();
+        return m[8] * (eye[0] - m[12]) + m[9] * (eye[1] - m[13]) + m[10] * (eye[2] - m[14]) > 0.05;
+    }
+
+    _shelfPoint(lx, ly, lz) {
+        const m = Mat4.compose(SHELF_POS, SHELF_ROT, [1, 1, 1]);
+        return [0, 1, 2].map(r => m[r] * lx + m[4 + r] * ly + m[8 + r] * lz + m[12 + r]);
+    }
+    _computeShelfHome(idx, borrowed) {
+        if (!borrowed) {
+            const row = Math.floor(idx / 8) % 2, col = idx % 8;
+            return { pos: this._shelfPoint(-0.92 + col * 0.25, row === 0 ? 0.72 : -0.14, 0.04), rot: [0, SHELF_ROT[1] - Math.PI / 2, 0] };
+        }
+        return { pos: this._shelfPoint(-0.82 + (idx % 6) * 0.31, -1.04, 0.14), rot: [-0.28, SHELF_ROT[1], 0] };
+    }
+
+    syncBooksFromEngine() {
+        const gl = this.gl;
+        const activeIds = new Set(this.engine.books.map(b => b.bookID));
+        for (const [id, vis] of this.bookVisuals.entries()) {
+            if (!activeIds.has(id) && (!this.activeAnimation || this.activeAnimation.bookID !== id)) {
+                gl.deleteTexture(vis.coverTex); gl.deleteTexture(vis.spineTex); this.bookVisuals.delete(id);
+            }
+        }
+        const update = (list, borrowed) => list.forEach((b, idx) => {
+            const home = this._computeShelfHome(idx, borrowed);
+            let vis = this.bookVisuals.get(b.bookID);
+            if (!vis) {
+                vis = { book: b, pos: [...home.pos], rot: [...home.rot], homePos: [...home.pos], homeRot: [...home.rot],
+                        scale: 1, openAngle: 0, glow: 0, coverTex: createBookCoverTexture(gl, b), spineTex: createBookSpineTexture(gl, b) };
+                this.bookVisuals.set(b.bookID, vis);
+            } else { vis.book = b; vis.homePos = [...home.pos]; vis.homeRot = [...home.rot]; }
+        });
+        update(this.engine.books.filter(b => b.availability), false);
+        update(this.engine.books.filter(b => !b.availability), true);
+    }
+
+    refreshBookTexture(book) {
+        const vis = this.bookVisuals.get(book.bookID); if (!vis) return;
+        const gl = this.gl;
+        gl.deleteTexture(vis.coverTex); gl.deleteTexture(vis.spineTex);
+        vis.coverTex = createBookCoverTexture(gl, book); vis.spineTex = createBookSpineTexture(gl, book); vis.book = book;
+    }
+
+    spawnParticles(origin, color, count = 24, speed = 1.2) {
+        for (let i = 0; i < count; i++) {
+            const th = Math.random() * Math.PI * 2, ph = (Math.random() - 0.3) * Math.PI, sp = (0.35 + Math.random() * 0.75) * speed;
+            this.particles.push({
+                pos: [origin[0] + (Math.random() - 0.5) * 0.22, origin[1] + (Math.random() - 0.5) * 0.22, origin[2] + (Math.random() - 0.5) * 0.22],
+                vel: [Math.cos(th) * Math.cos(ph) * sp, Math.abs(Math.sin(ph)) * sp + 0.3, Math.sin(th) * Math.cos(ph) * sp],
+                life: 0, maxLife: 0.7 + Math.random() * 0.9, size: 10 + Math.random() * 14, color
+            });
+        }
+    }
+
+    triggerEvent(ev) {
+        switch (ev.type) {
+            case 'SYNC_ALL': this.syncBooksFromEngine(); break;
+            case 'ADD_BOOK': {
+                this.syncBooksFromEngine();
+                const vis = this.bookVisuals.get(ev.book.bookID);
+                if (vis) {
+                    vis.pos = [SHOWCASE_POS[0], SHOWCASE_POS[1] + 0.3, SHOWCASE_POS[2]]; vis.rot = [0, 0, 0]; vis.scale = 0.05;
+                    this.enqueueAnim({ type: 'ADD_BOOK', bookID: ev.book.bookID, duration: 2.3, color: [0.22, 0.85, 0.58] });
+                }
+                this.deviceGlowTarget = [0.20, 0.83, 0.60];
+                break;
+            }
+            case 'ISSUE_BOOK':
+            case 'RETURN_BOOK': {
+                const issue = ev.type === 'ISSUE_BOOK', vis = ev.book && this.bookVisuals.get(ev.book.bookID);
+                const startPos = vis ? [...vis.pos] : [SHELF_POS[0], SHELF_POS[1] - (issue ? 0 : 1), SHELF_POS[2]];
+                const startRot = vis ? [...vis.rot] : [0, 0, 0];
+                this.syncBooksFromEngine();
+                if (ev.book) {
+                    this.refreshBookTexture(ev.book);
+                    const color = issue ? [0.22, 0.78, 0.98] : [0.20, 0.86, 0.55];
+                    this.enqueueAnim({ type: ev.type, bookID: ev.book.bookID, startPos, startRot, duration: issue ? 3.4 : 3.2, color });
+                    this.deviceGlowTarget = color;
+                }
+                break;
+            }
+            case 'SEARCH_BOOK':
+                this.highlightedBookId = ev.book.bookID;
+                this.enqueueAnim({ type: 'SEARCH_BOOK', bookID: ev.book.bookID, duration: 2.5, color: [0.98, 0.75, 0.22] });
+                this.deviceGlowTarget = [0.98, 0.75, 0.22];
+                break;
+            case 'UPDATE_BOOK':
+                this.refreshBookTexture(ev.book);
+                this.enqueueAnim({ type: 'UPDATE_BOOK', bookID: ev.book.bookID, duration: 2.0, color: [0.68, 0.52, 0.98] });
+                this.deviceGlowTarget = [0.68, 0.52, 0.98];
+                break;
+            case 'DELETE_BOOK': {
+                const vis = this.bookVisuals.get(ev.book.bookID);
+                if (vis) this.enqueueAnim({ type: 'DELETE_BOOK', bookID: ev.book.bookID, startPos: [...vis.pos], startRot: [...vis.rot], duration: 1.5, color: [0.96, 0.32, 0.44] });
+                this.deviceGlowTarget = [0.96, 0.32, 0.44];
+                break;
+            }
+            case 'REGISTER_MEMBER': {
+                const gl = this.gl;
+                if (this.memberCardTex) gl.deleteTexture(this.memberCardTex);
+                this.memberCardTex = createMemberCardTexture(gl, ev.member);
+                this.cardAnim = { elapsed: 0, duration: 2.6 };
+                this.spawnParticles([CARD_DOCK_POS[0], CARD_DOCK_POS[1] + 0.35, CARD_DOCK_POS[2]], [0.22, 0.78, 0.98], 26, 1.0);
+                this.deviceGlowTarget = [0.22, 0.78, 0.98];
+                break;
+            }
+            case 'LIBRARIAN_LOGIN': {
+                const c = ev.ok ? [0.20, 0.88, 0.56] : [0.96, 0.28, 0.38];
+                this.deviceGlowTarget = c; this.scannerColor = c; this.scannerGlow = 1.1;
+                this.spawnParticles([KIOSK_POS[0], KIOSK_POS[1] + 1.4, KIOSK_POS[2]], c, 22, 1.1);
+                break;
+            }
+            case 'LIBRARIAN_LOGOUT': this.deviceGlowTarget = [0.22, 0.74, 0.97]; break;
+            case 'ERROR_PULSE':
+            case 'NOT_FOUND':
+                this.deviceGlowTarget = [0.96, 0.28, 0.38]; this.scannerColor = [0.96, 0.28, 0.38]; this.scannerGlow = 0.9;
+                break;
+        }
+    }
+
+    enqueueAnim(a) { a.elapsed = 0; if (!this.activeAnimation) this.activeAnimation = a; else this.animQueue.push(a); }
+    pauseAutoOrbit(ms = 3500) { this.orbitPauseUntil = Math.max(this.orbitPauseUntil, performance.now() + ms); }
+
+    update(dt) {
+        this.time += dt;
+        const paused = this.isScreenInteracting || this.activeAnimation || this.cardAnim || performance.now() < this.orbitPauseUntil;
+        if (this.autoOrbit && !paused) { this.orbitPhase += dt * 0.28; this.camGoal.yaw = Math.sin(this.orbitPhase) * 0.42; }
+
+        const k = 1 - Math.exp(-7.5 * dt);
+        this.camState.yaw = lerp(this.camState.yaw, this.camGoal.yaw, k);
+        this.camState.pitch = lerp(this.camState.pitch, this.camGoal.pitch, k);
+        this.camState.dist = lerp(this.camState.dist, this.camGoal.dist, k);
+        for (let i = 0; i < 3; i++) {
+            this.camState.target[i] = lerp(this.camState.target[i], this.camGoal.target[i], k);
+            this.deviceGlow[i] = lerp(this.deviceGlow[i], this.deviceGlowTarget[i], Math.min(1, dt * 5));
+        }
+        this.scannerGlow = Math.max(0.22, this.scannerGlow - dt * 0.85);
+
+        if (this.activeAnimation) this._stepBookAnimation(dt);
+
+        const bk = 1 - Math.exp(-6.5 * dt);
+        for (const [id, vis] of this.bookVisuals.entries()) {
+            if (this.activeAnimation && this.activeAnimation.bookID === id) continue;
+            for (let i = 0; i < 3; i++) { vis.pos[i] = lerp(vis.pos[i], vis.homePos[i], bk); vis.rot[i] = lerp(vis.rot[i], vis.homeRot[i], bk); }
+            vis.openAngle = lerp(vis.openAngle, 0, bk);
+            vis.scale = lerp(vis.scale, 1, bk);
+            vis.glow = lerp(vis.glow, id === this.highlightedBookId ? 0.55 + Math.sin(this.time * 5) * 0.25 : 0, bk);
+        }
+
+        if (this.cardAnim) { this.cardAnim.elapsed += dt; if (this.cardAnim.elapsed >= this.cardAnim.duration) this.cardAnim = null; }
+
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+            const p = this.particles[i];
+            p.life += dt;
+            if (p.life >= p.maxLife) { this.particles.splice(i, 1); continue; }
+            p.pos[0] += p.vel[0] * dt; p.pos[1] += p.vel[1] * dt; p.pos[2] += p.vel[2] * dt; p.vel[1] -= 0.45 * dt;
+        }
+        if (Math.random() < dt * 6 && this.particles.length < 160) {
+            this.particles.push({
+                pos: [SHOWCASE_POS[0] + (Math.random() - 0.5) * 0.9, -1.55, SHOWCASE_POS[2] + (Math.random() - 0.5) * 0.9],
+                vel: [(Math.random() - 0.5) * 0.1, 0.32 + Math.random() * 0.25, (Math.random() - 0.5) * 0.1],
+                life: 0, maxLife: 2.2, size: 6 + Math.random() * 6, color: this.deviceGlow
+            });
+        }
+    }
+
+    _nextAnim() { this.activeAnimation = this.animQueue.shift() || null; }
+
+    _stepBookAnimation(dt) {
+        const anim = this.activeAnimation;
+        anim.elapsed += dt;
+        const t = clamp(anim.elapsed / anim.duration, 0, 1);
+        const vis = this.bookVisuals.get(anim.bookID);
+        if (!vis) { this._nextAnim(); return; }
+        const mid = [SHOWCASE_POS[0], SHOWCASE_POS[1] + 0.15, SHOWCASE_POS[2] + 0.18];
+
+        if (anim.type === 'ISSUE_BOOK' || anim.type === 'RETURN_BOOK') {
+            this.scannerColor = anim.color; this.scannerGlow = 1.25;
+            if (t < 0.30) {
+                const u = easeInOutCubic(t / 0.30);
+                vis.pos = bezier3(anim.startPos, [(anim.startPos[0] + mid[0]) * 0.5, 1.35, 1.15], mid, u);
+                vis.rot = [lerp(anim.startRot[0], -0.18, u), lerp(anim.startRot[1], 0.12, u), lerp(anim.startRot[2], 0, u)];
+                vis.scale = lerp(1, 1.48, u); vis.glow = 0.85;
+            } else if (t < 0.74) {
+                const u = (t - 0.30) / 0.44;
+                vis.pos = [mid[0], mid[1] + Math.sin(u * Math.PI * 2) * 0.06, mid[2]];
+                vis.rot = [-0.22, Math.sin(u * Math.PI) * 0.55, 0];
+                vis.scale = 1.48; vis.openAngle = Math.sin(u * Math.PI) * 2.15; vis.glow = 1.0;
+                if (Math.random() < 0.35) this.spawnParticles(mid, anim.color, 2, 0.75);
+            } else {
+                const u = easeInOutCubic((t - 0.74) / 0.26);
+                vis.pos = bezier3(mid, [(mid[0] + vis.homePos[0]) * 0.5, 1.15, 0.95], vis.homePos, u);
+                vis.rot = [lerp(-0.22, vis.homeRot[0], u), lerp(0.12, vis.homeRot[1], u), lerp(0, vis.homeRot[2], u)];
+                vis.scale = lerp(1.48, 1.0, u); vis.openAngle = 0; vis.glow = lerp(0.9, 0.1, u);
+            }
+        } else if (anim.type === 'ADD_BOOK') {
+            this.scannerColor = anim.color; this.scannerGlow = 1.0;
+            if (t < 0.55) {
+                const u = easeOutBack(t / 0.55);
+                vis.pos = [mid[0], mid[1] + Math.sin(t * 8) * 0.04, mid[2]];
+                vis.scale = Math.max(0.05, u * 1.45); vis.rot = [-0.15, (t / 0.55) * Math.PI * 2, 0];
+                vis.openAngle = Math.sin((t / 0.55) * Math.PI) * 1.65; vis.glow = 0.95;
+                if (Math.random() < 0.35) this.spawnParticles(mid, anim.color, 2, 0.9);
+            } else {
+                const u = easeInOutCubic((t - 0.55) / 0.45);
+                vis.pos = bezier3(mid, [(mid[0] + vis.homePos[0]) * 0.5, 1.25, 0.85], vis.homePos, u);
+                vis.rot = [lerp(-0.15, vis.homeRot[0], u), lerp(0, vis.homeRot[1], u), 0];
+                vis.scale = lerp(1.45, 1.0, u); vis.openAngle = 0; vis.glow = lerp(0.8, 0, u);
+            }
+        } else if (anim.type === 'SEARCH_BOOK' || anim.type === 'UPDATE_BOOK') {
+            this.scannerColor = anim.color; this.scannerGlow = 1.0;
+            const pull = Math.sin(t * Math.PI);
+            vis.pos = [0, 1, 2].map(i => lerp(vis.homePos[i], mid[i], pull * 0.9));
+            vis.rot = [lerp(vis.homeRot[0], -0.18, pull), lerp(vis.homeRot[1], anim.type === 'UPDATE_BOOK' ? t * Math.PI * 2 : 0.1, pull), 0];
+            vis.scale = lerp(1.0, 1.48, pull);
+            vis.openAngle = anim.type === 'SEARCH_BOOK' ? pull * 1.95 : 0;
+            vis.glow = pull * 1.1;
+            if (Math.random() < 0.25) this.spawnParticles(vis.pos, anim.color, 2, 0.7);
+        } else if (anim.type === 'DELETE_BOOK') {
+            this.scannerColor = anim.color; this.scannerGlow = 0.95;
+            vis.pos = [anim.startPos[0], anim.startPos[1] + t * 0.95, anim.startPos[2] + t * 0.4];
+            vis.rot = [anim.startRot[0], anim.startRot[1] + t * Math.PI * 3, 0];
+            vis.scale = Math.max(0.01, 1 - t); vis.glow = 1.2;
+            if (Math.random() < 0.5) this.spawnParticles(vis.pos, anim.color, 3, 1.1);
+        }
+
+        if (t >= 1) {
+            if (anim.type === 'DELETE_BOOK') {
+                this.gl.deleteTexture(vis.coverTex); this.gl.deleteTexture(vis.spineTex); this.bookVisuals.delete(anim.bookID);
+            }
+            this._nextAnim();
+        }
+    }
+
+    /* ---------------- rendering ---------------- */
+    render() {
+        const gl = this.gl;
+        this.resize();
+        gl.clearColor(0.035, 0.048, 0.082, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+        const proj = Mat4.perspective(this.fovY, this.viewportW / Math.max(1, this.viewportH), 0.1, 50.0);
+        const viewProj = Mat4.multiply(proj, this.getViewMatrix());
+        const { eye } = this.getCameraVectors();
+
+        gl.useProgram(this.mainProg);
+        gl.uniformMatrix4fv(this.u.uViewProj, false, viewProj);
+        gl.uniform3fv(this.u.uCamPos, eye);
+        gl.uniform3fv(this.u.uScannerPos, [SCANNER_POS[0], SCANNER_POS[1] + 0.35, SCANNER_POS[2]]);
+        gl.uniform3fv(this.u.uScannerColor, this.scannerColor);
+        gl.uniform1f(this.u.uScannerGlow, this.scannerGlow);
+        gl.uniform1i(this.u.uTex, 0);
+
+        this._drawEnvironment();
+        this._drawKioskDevice();
+        this._drawScannerAndDock();
+        this._drawBookshelf();
+        for (const vis of this.bookVisuals.values()) this._drawBook3D(vis);
+        if (this.cardAnim && this.memberCardTex) this._drawMemberCard();
+        this._drawTranslucentEffects(viewProj);
+    }
+
+    _setMaterial(model, color, o) {
+        const gl = this.gl, { emissive = [0, 0, 0], specPow = 48, specStr = 0.35, alpha = 1, tex = null } = o;
+        gl.uniformMatrix4fv(this.u.uModel, false, model);
+        gl.uniformMatrix3fv(this.u.uNormalMat, false, Mat4.normalMat3(model));
+        gl.uniform3fv(this.u.uBaseColor, color);
+        gl.uniform3fv(this.u.uEmissive, emissive);
+        gl.uniform1f(this.u.uSpecPower, specPow);
+        gl.uniform1f(this.u.uSpecStrength, specStr);
+        gl.uniform1f(this.u.uAlpha, alpha);
+        if (tex) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1f(this.u.uUseTex, 1.0); }
+        else gl.uniform1f(this.u.uUseTex, 0.0);
+    }
+    _drawBox(model, color, o = {}) {
+        const gl = this.gl;
+        gl.bindVertexArray(this.boxMesh.vao);
+        this._setMaterial(model, color, o);
+        gl.drawElements(gl.TRIANGLES, this.boxMesh.count, gl.UNSIGNED_SHORT, 0);
+    }
+    _drawCylinder(model, color, o = {}) {
+        const gl = this.gl;
+        gl.bindVertexArray(this.cylMesh.vao);
+        this._setMaterial(model, color, { specPow: 64, specStr: 0.5, ...o });
+        gl.drawElements(gl.TRIANGLES, this.cylMesh.count, gl.UNSIGNED_SHORT, 0);
+    }
+
+    _drawEnvironment() {
+        const g = this.deviceGlow;
+        this._drawBox(Mat4.compose([0.35, -1.72, 0.25], [0, 0, 0], [9.2, 0.14, 5.2]), [0.08, 0.10, 0.15], { specPow: 90, specStr: 0.45 });
+        this._drawBox(Mat4.compose([0.35, -1.72, 2.86], [0, 0, 0], [9.2, 0.05, 0.04]), [0.24, 0.30, 0.40],
+            { emissive: [g[0] * 0.25, g[1] * 0.25, g[2] * 0.25], specPow: 80, specStr: 0.7 });
+        this._drawBox(Mat4.compose([0.35, 0.25, -2.35], [0, 0, 0], [11.5, 5.2, 0.12]), [0.045, 0.06, 0.10], { specPow: 24, specStr: 0.12 });
+    }
+
+    _drawKioskDevice() {
+        const km = Mat4.compose(KIOSK_POS, KIOSK_ROT, [1, 1, 1]);
+        const L = this.standbyMode ? [0.15, 0.20, 0.30] : this.deviceGlow.map(v => v * 0.85);
+        const part = (p, s, c, o) => this._drawBox(Mat4.multiply(km, Mat4.compose(p, [0, 0, 0], s)), c, o);
+        const Ld = f => L.map(v => v * f);
+
+        part([0, 0, -0.02], [2.44, 3.24, 0.13], [0.24, 0.28, 0.35], { specPow: 96, specStr: 0.72 });
+        part([0, 0, 0.055], [2.30, 3.10, 0.04], [0.04, 0.05, 0.08], { specPow: 120, specStr: 0.85 });
+        part([0, 0, 0.077], [2.20, 3.00, 0.008], [0.03, 0.05, 0.09], { emissive: [0.02, 0.04, 0.08], specPow: 140, specStr: 0.9 });
+        part([0, 1.59, 0.055], [1.65, 0.025, 0.05], [0.8, 0.9, 1.0], { emissive: L, specStr: 0.2 });
+        part([0, -1.59, 0.055], [1.65, 0.025, 0.05], [0.8, 0.9, 1.0], { emissive: L, specStr: 0.2 });
+        part([-1.23, 0, -0.01], [0.025, 2.5, 0.07], [0.35, 0.42, 0.52], { emissive: Ld(0.35) });
+        part([1.23, 0, -0.01], [0.025, 2.5, 0.07], [0.35, 0.42, 0.52], { emissive: Ld(0.35) });
+
+        const base = [KIOSK_POS[0] - 0.10, -1.61, KIOSK_POS[2] - 0.24];
+        this._drawCylinder(Mat4.compose(base, [0, 0, 0], [1.28, 0.08, 1.05]), [0.18, 0.22, 0.28], { specPow: 80, specStr: 0.65 });
+        this._drawCylinder(Mat4.compose([base[0], -1.56, base[2]], [0, 0, 0], [1.10, 0.025, 0.90]), [0.08, 0.12, 0.18], { emissive: Ld(0.25) });
+        this._drawBox(Mat4.compose([KIOSK_POS[0] - 0.07, -0.92, KIOSK_POS[2] - 0.24], [0.16, KIOSK_ROT[1], 0], [0.24, 1.42, 0.14]),
+            [0.20, 0.24, 0.30], { specPow: 90, specStr: 0.7 });
+    }
+
+    _drawScannerAndDock() {
+        const sc = this.scannerColor, g = this.deviceGlow;
+        this._drawCylinder(Mat4.compose(SCANNER_POS, [0, 0, 0], [1.18, 0.08, 1.18]), [0.10, 0.13, 0.18], { specPow: 96, specStr: 0.75 });
+        const pulse = this.scannerGlow + Math.sin(this.time * 3.2) * 0.10;
+        this._drawCylinder(Mat4.compose([SCANNER_POS[0], SCANNER_POS[1] + 0.045, SCANNER_POS[2]], [0, 0, 0], [0.92, 0.02, 0.92]), [0.06, 0.10, 0.16],
+            { emissive: sc.map(v => v * pulse * 0.75), specPow: 120, specStr: 0.8 });
+        this._drawBox(Mat4.compose(CARD_DOCK_POS, [0, 0.18, 0], [0.56, 0.10, 0.38]), [0.14, 0.18, 0.25], { specPow: 80, specStr: 0.65 });
+        this._drawBox(Mat4.compose([CARD_DOCK_POS[0], CARD_DOCK_POS[1] + 0.055, CARD_DOCK_POS[2]], [0, 0.18, 0], [0.42, 0.015, 0.04]), [0.1, 0.15, 0.2],
+            { emissive: g.map(v => v * 0.55) });
+    }
+
+    _drawBookshelf() {
+        const sm = Mat4.compose(SHELF_POS, SHELF_ROT, [1, 1, 1]);
+        const dark = [0.22, 0.14, 0.10], trim = [0.30, 0.19, 0.13];
+        const part = (p, s, c, o) => this._drawBox(Mat4.multiply(sm, Mat4.compose(p, [0, 0, 0], s)), c, o);
+        part([0, -0.02, -0.28], [2.42, 3.12, 0.06], [0.12, 0.09, 0.08], { specPow: 24, specStr: 0.15 });
+        part([-1.18, -0.02, 0], [0.08, 3.14, 0.62], dark, { specPow: 40, specStr: 0.28 });
+        part([1.18, -0.02, 0], [0.08, 3.14, 0.62], dark, { specPow: 40, specStr: 0.28 });
+        [1.50, 0.42, -0.44, -1.32, -1.55].forEach((y, idx) => {
+            part([0, y, 0.01], [2.36, 0.07, 0.60], trim, { specPow: 52, specStr: 0.35 });
+            if (idx < 3) part([0, y - 0.038, 0.22], [2.14, 0.016, 0.025], [1.0, 0.9, 0.7], { emissive: idx === 2 ? [0.95, 0.58, 0.16] : [0.85, 0.72, 0.46] });
+        });
+    }
+
+    _drawBook3D(vis) {
+        const b = vis.book, pal = b.palette, cover = hexToRgb(pal.cover), spine = hexToRgb(pal.spine);
+        const W = 0.38, H = 0.54, T = 0.095, cT = 0.014, pT = (T - cT * 2) * 0.5;
+        const root = Mat4.compose(vis.pos, vis.rot, [vis.scale, vis.scale, vis.scale]);
+        const gl_ = vis.glow;
+        const glowE = gl_ > 0.01 ? [cover[0] * gl_ * 0.55 + 0.12 * gl_, cover[1] * gl_ * 0.55 + 0.18 * gl_, cover[2] * gl_ * 0.55 + 0.28 * gl_] : [0, 0, 0];
+        const at = (m, p, s) => Mat4.multiply(m, Mat4.compose(p, [0, 0, 0], s));
+        const pageTex = vis.openAngle > 0.1 ? this.pageTex : null;
+
+        this._drawBox(at(root, [-W / 2, 0, 0], [0.024, H, T]), spine, { emissive: glowE, specPow: 64, specStr: 0.45, tex: vis.spineTex });
+
+        const back = Mat4.multiply(root, Mat4.multiply(Mat4.translation(-W / 2, 0, 0), Mat4.rotationY(vis.openAngle * 0.16)));
+        this._drawBox(at(back, [W / 2, 0, -T / 2 + cT / 2], [W, H, cT]), cover, { emissive: glowE, specPow: 58, specStr: 0.42 });
+        this._drawBox(at(back, [W / 2 - 0.01, 0, -pT / 2], [W - 0.03, H - 0.03, pT]), [0.95, 0.93, 0.88], { specPow: 16, specStr: 0.08, tex: pageTex });
+
+        const front = Mat4.multiply(root, Mat4.multiply(Mat4.translation(-W / 2, 0, 0), Mat4.rotationY(-vis.openAngle)));
+        this._drawBox(at(front, [W / 2 - 0.01, 0, pT / 2], [W - 0.03, H - 0.03, pT]), [0.96, 0.94, 0.89], { specPow: 16, specStr: 0.08, tex: pageTex });
+        this._drawBox(at(front, [W / 2, 0, T / 2 - cT / 2], [W, H, cT]), cover, { emissive: glowE, specPow: 72, specStr: 0.55, tex: vis.coverTex });
+    }
+
+    _drawMemberCard() {
+        const t = clamp(this.cardAnim.elapsed / this.cardAnim.duration, 0, 1), pop = Math.sin(t * Math.PI);
+        const m = Mat4.compose([CARD_DOCK_POS[0], CARD_DOCK_POS[1] + 0.12 + pop * 0.52, CARD_DOCK_POS[2]], [-0.25, 0.18 + t * Math.PI * 2, 0], [0.58, 0.36, 0.018]);
+        this._drawBox(m, [0.15, 0.35, 0.65], { emissive: [0.15, 0.30, 0.45], specPow: 110, specStr: 0.85, tex: this.memberCardTex });
+    }
+
+    _drawTranslucentEffects(viewProj) {
+        const gl = this.gl;
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.depthMask(false);
+
+        if (this.scannerGlow > 0.32) {
+            gl.useProgram(this.mainProg);
+            const h = 0.6 + (this.scannerGlow - 0.3) * 0.9, rs = 0.78 + Math.sin(this.time * 8) * 0.06;
+            const m = Mat4.compose([SCANNER_POS[0], SCANNER_POS[1] + h * 0.5 + 0.05, SCANNER_POS[2]], [0, this.time * 1.4, 0], [rs, h, rs]);
+            gl.disable(gl.CULL_FACE);
+            this._drawCylinder(m, this.scannerColor, {
+                emissive: this.scannerColor.map(v => v * 0.8),
+                alpha: Math.min(0.28, (this.scannerGlow - 0.25) * 0.35), specStr: 0.1
+            });
+            gl.enable(gl.CULL_FACE);
+        }
+
+        if (this.particles.length) {
+            const data = new Float32Array(this.particles.length * 8);
+            this.particles.forEach((p, i) => {
+                const ln = p.life / p.maxLife, o = i * 8;
+                data.set([p.pos[0], p.pos[1], p.pos[2], p.size * (1 - ln * 0.4), p.color[0], p.color[1], p.color[2], Math.sin(ln * Math.PI) * 0.9], o);
+            });
+            gl.useProgram(this.partProg);
+            gl.uniformMatrix4fv(this.pu.uViewProj, false, viewProj);
+            gl.uniform1f(this.pu.uPixelRatio, this.dpr);
+            gl.bindVertexArray(this.partVao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.partBuf);
+            gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+            gl.drawArrays(gl.POINTS, 0, this.particles.length);
+            gl.bindVertexArray(null);
+        }
+
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+    }
+}
+
+/* =====================================================================
+   APP BOOTSTRAP
+   ===================================================================== */
+const canvas = $('gl-canvas'), cssViewport = $('css3d-viewport'), deviceScreen = $('device-screen');
+const actionBanner = $('action-banner'), actionBadge = $('action-badge'), actionText = $('action-text');
+
+const engine = new LibraryEngine();
+engine.seedDemoData();
+
+let scene;
+try {
+    scene = new Library3DScene(canvas, engine);
+} catch (err) {
+    showFatal('Could not start the 3D scene.\n' + err.message);
+    throw err;
+}
+
+let bannerTimer = null;
+function showActionBanner(badge, text) {
+    actionBadge.textContent = badge; actionText.textContent = text;
+    actionBanner.classList.remove('hidden');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => actionBanner.classList.add('hidden'), 3400);
+}
+
+const kioskUI = new KioskUI(deviceScreen, engine, scene, showActionBanner);
+
+engine.subscribe(event => { scene.pauseAutoOrbit(4000); scene.triggerEvent(event); });
+
+// Keep the camera still while the person is operating the screen
+let dragging = false, lastX = 0, lastY = 0;
+deviceScreen.addEventListener('pointerenter', () => { scene.isScreenInteracting = true; });
+deviceScreen.addEventListener('pointerleave', () => {
+    if (!deviceScreen.contains(document.activeElement)) scene.isScreenInteracting = false;
+    scene.pauseAutoOrbit(1200);
+});
+deviceScreen.addEventListener('pointerdown', e => { e.stopPropagation(); dragging = false; scene.isScreenInteracting = true; scene.pauseAutoOrbit(4000); });
+deviceScreen.addEventListener('focusin', () => { scene.isScreenInteracting = true; scene.pauseAutoOrbit(4000); });
+deviceScreen.addEventListener('focusout', () => {
+    setTimeout(() => { if (!deviceScreen.contains(document.activeElement)) scene.isScreenInteracting = false; }, 50);
+});
+deviceScreen.addEventListener('input', () => scene.pauseAutoOrbit(4000));
+deviceScreen.addEventListener('change', () => scene.pauseAutoOrbit(4000));
+
+// Orbit and zoom by dragging / scrolling outside the device screen
+canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
+window.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    scene.orbitBy(e.clientX - lastX, e.clientY - lastY);
+    lastX = e.clientX; lastY = e.clientY;
+});
+['pointerup', 'pointercancel', 'blur'].forEach(n => window.addEventListener(n, () => { dragging = false; }));
+canvas.addEventListener('wheel', e => { e.preventDefault(); scene.zoomBy(e.deltaY); }, { passive: false });
+
+document.querySelectorAll('[data-cam]').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-cam]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    scene.setCameraPreset(btn.dataset.cam);
+}));
+const btnOrbit = $('btn-orbit');
+btnOrbit.addEventListener('click', () => {
+    scene.autoOrbit = !scene.autoOrbit;
+    btnOrbit.classList.toggle('active', scene.autoOrbit);
+    btnOrbit.textContent = 'Auto Orbit: ' + (scene.autoOrbit ? 'On' : 'Off');
+});
+const btnSound = $('btn-sound');
+btnSound.addEventListener('click', () => {
+    kioskUI.sfx.enabled = !kioskUI.sfx.enabled;
+    btnSound.classList.toggle('active', kioskUI.sfx.enabled);
+    btnSound.textContent = 'Sound: ' + (kioskUI.sfx.enabled ? 'On' : 'Off');
+});
+
+// Lock the CSS3D terminal to the WebGL kiosk by reusing the same camera
+function syncCss3dScreen() {
+    const h = scene.viewportH || window.innerHeight;
+    const P = (h / 2) / Math.tan(scene.fovY / 2);
+    cssViewport.style.perspective = P.toFixed(2) + 'px';
+
+    if (!scene.isScreenFacingCamera()) {
+        deviceScreen.style.opacity = '0';
+        deviceScreen.style.pointerEvents = 'none';
+        return;
+    }
+    deviceScreen.style.opacity = '1';
+    deviceScreen.style.pointerEvents = 'auto';
+
+    const S = CSS_SCALE;
+    const toWorld = Mat4.scaling(1 / S, -1 / S, 1 / S);
+    const toCssCam = Mat4.multiply(Mat4.translation(0, 0, P), Mat4.scaling(S, -S, S));
+    const total = Mat4.multiply(toCssCam, Mat4.multiply(scene.getViewMatrix(), Mat4.multiply(scene.getDeviceScreenModelMatrix(), toWorld)));
+    deviceScreen.style.transform = Mat4.toCssMatrix3d(total);
+}
+
+let lastTime = performance.now();
+function frame(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    scene.update(dt);
+    scene.render();
+    syncCss3dScreen();
+    requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>
